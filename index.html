@@ -59,7 +59,11 @@ h1{margin:0;font-size:30px;line-height:1.05;font-stretch:118%;font-weight:900;le
 .modos button+button{border-left:2px solid var(--ink)}
 .modos button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .fila [data-solo]{display:none}
-[data-modo=tiempo] .fila [data-solo=tiempo],[data-modo=km] .fila [data-solo=km],[data-modo=zona] .fila [data-solo=zona]{display:flex}
+[data-modo=tiempo] .fila [data-solo=tiempo],[data-modo=km] .fila [data-solo=km],[data-modo=zona] .fila [data-solo=zona],[data-modo=ruta] .fila [data-solo=ruta]{display:flex}
+.modos{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+.destino{position:relative;flex:1 1 100%!important}.destino input{flex:1;width:auto!important;min-width:0}
+#sugD{top:48px}
+.dest-mk{width:16px;height:16px;background:#1b1b1d;border:3px solid #fff;outline:2px solid #1b1b1d}
 .btn.sm{height:40px;padding:0 12px;font-size:15px}.btn.sec{background:var(--soft);color:var(--ink)}
 .zbtns{gap:6px}
 .opc summary{cursor:pointer;font-weight:700;font-size:15px;list-style:none;display:inline-flex;align-items:center;gap:6px;min-height:32px}
@@ -90,11 +94,13 @@ h1{margin:0;font-size:30px;line-height:1.05;font-stretch:118%;font-weight:900;le
   <button class="filtros" id="filtros" aria-expanded="false" aria-controls="ajustes"><span id="filtrosTxt"></span><b>Ajustes</b></button>
   <div class="ajustes" id="ajustes">
   <div class="modos" id="modos" role="group" aria-label="Modo de búsqueda">
-    <button data-m="tiempo">Tiempo en coche</button><button data-m="km">Radio en km</button><button data-m="zona">Zona dibujada</button>
+    <button data-m="tiempo">Tiempo en coche</button><button data-m="km">Radio en km</button><button data-m="zona">Zona dibujada</button><button data-m="ruta">De camino</button>
   </div>
   <div class="fila">
     <label data-solo="tiempo">Hasta <select id="min"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select> min</label>
     <label data-solo="km">Radio <select id="radio"><option>2</option><option>5</option><option selected>10</option><option>20</option><option>40</option></select> km</label>
+    <label data-solo="ruta" class="destino">Voy a <input id="dest" type="search" placeholder="Municipio o código postal" autocomplete="off" aria-label="Destino"><ul class="sug" id="sugD" role="listbox"></ul></label>
+    <label data-solo="ruta">Desvío máximo <select id="desvio"><option>2</option><option selected>5</option><option>10</option><option>15</option></select> min</label>
     <span data-solo="zona" class="zbtns"><button class="btn sm" id="dib">Dibujar zona</button><button class="btn sm sec" id="borrar">Borrar</button></span>
     <label>Ordenar <select id="orden"><option value="reco">recomendadas</option><option value="total">más baratas</option><option value="dist">más cercanas</option></select></label>
   </div>
@@ -357,15 +363,17 @@ let E = [], FUELS = [], lugares = [], meta = {};
 const st = {fuel: store.get('fuel', 'g95'), radio: store.get('radio', 10), orden: store.get('orden3', 'reco'), cons: store.get('cons', 6), abiertas: store.get('abiertas', false),
             restr: store.get('restr', false), prio: store.get('prio', 'equilibrio'), favs: store.get('favs', []), nav: store.get('nav', /iPhone|iPad/.test(navigator.userAgent) ? 'apple' : 'google'),
             imp: store.get('imp', 30), centro: store.get('centro', null), max: 30, sel: null,
-            modo: store.get('modo', 'tiempo'), min: store.get('min', 10), zona: store.get('zona', null)};
+            modo: store.get('modo', 'tiempo'), min: store.get('min', 10), zona: store.get('zona', null),
+            destino: store.get('destino', null), desvio: store.get('desvio', 5)};
 
 /* ---------- Mapa ---------- */
 const mapa = L.map('mapa', {zoomControl: true, attributionControl: true}).setView([40.2, -3.6], 6);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(mapa);
 const capa = L.layerGroup().addTo(mapa);
-let yo = null, circulo = null, zonaPoly = null;
+let yo = null, circulo = null, zonaPoly = null, rutaLin = null, destMk = null;
 mapa.on('click', e => {
   if (dib.on) return añadirVertice(e.latlng);
+  if (st.modo === 'ruta' && st.centro) return fijarDestino(e.latlng.lat, e.latlng.lng, 'Punto del mapa');
   fijarCentro(e.latlng.lat, e.latlng.lng, 'Punto del mapa', st.modo !== 'zona');
 });
 
@@ -407,6 +415,67 @@ const dentro = (y, x, P) => {let c = false; for (let i = 0, j = P.length - 1; i 
 /* ---------- Tiempos en coche (OSRM, sin tráfico) ---------- */
 const cacheT = new Map();
 const espera = ms => new Promise(r => setTimeout(r, ms));
+/* ---------- De camino: gasolineras en tu ruta y su desvío ---------- */
+const OSRM = 'https://router.project-osrm.org';
+async function osrmJSON(url) {
+  let r = await fetch(url);
+  if (r.status === 429) {await espera(1500); r = await fetch(url)}
+  const j = await r.json();
+  if (!r.ok || j.code !== 'Ok') throw new Error(j.code || r.status);
+  return j;
+}
+const cacheRuta = new Map(), cacheDesvio = new Map();
+const claveAB = (a, b) => [a.lat, a.lon, b.lat, b.lon].map(v => v.toFixed(4)).join(',');
+async function rutaAB(a, b) {
+  const k = claveAB(a, b);
+  if (!cacheRuta.has(k)) {
+    const j = await osrmJSON(`${OSRM}/route/v1/driving/${a.lon},${a.lat};${b.lon},${b.lat}?overview=full&geometries=geojson`);
+    cacheRuta.set(k, {coords: j.routes[0].geometry.coordinates.map(([lo, la]) => [la, lo]), seg: j.routes[0].duration, km: j.routes[0].distance / 1000});
+  }
+  return cacheRuta.get(k);
+}
+// Gasolineras a menos de «ancho» km (línea recta) del trazado de la ruta
+function pasillo(coords, fi, ancho) {
+  const lat0 = coords[0][0] * Math.PI / 180, kx = 111.32 * Math.cos(lat0), ky = 110.57;
+  const P = coords.map(([la, lo]) => [lo * kx, la * ky]);
+  let [a, b, c2, d] = [90, 180, -90, -180]; for (const [la, lo] of coords) {a = Math.min(a, la); b = Math.min(b, lo); c2 = Math.max(c2, la); d = Math.max(d, lo)}
+  const m = ancho / 100 + .01, out = [];
+  for (const e of E) {
+    if (e.pr[fi] == null || e.lat < a - m || e.lat > c2 + m || e.lon < b - m * 1.4 || e.lon > d + m * 1.4 || !valida(e, fi)) continue;
+    const x = e.lon * kx, y = e.lat * ky; let best = Infinity;
+    for (let i = 1; i < P.length; i++) {
+      const [x1, y1] = P[i - 1], [x2, y2] = P[i], dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
+      const t = L2 ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / L2)) : 0;
+      const dd = (x - x1 - t * dx) ** 2 + (y - y1 - t * dy) ** 2; if (dd < best) best = dd;
+    }
+    best = Math.sqrt(best);
+    if (best <= ancho) out.push({e, p: e.pr[fi], aRuta: best});
+  }
+  return out.sort((u, v) => u.aRuta - v.aRuta);
+}
+// Desvío = (origen → gasolinera → destino) − (origen → destino), por carretera
+async function desvios(o, d, cand) {
+  const k = claveAB(o, d);
+  if (!cacheDesvio.has(k)) cacheDesvio.set(k, new Map());
+  const m = cacheDesvio.get(k), falta = cand.filter(x => !m.has(x.e.i));
+  for (let i = 0; i < falta.length; i += 98) {
+    const g = falta.slice(i, i + 98), idx = g.map((_, j) => j + 2).join(';');
+    const coords = [[o.lon, o.lat], [d.lon, d.lat], ...g.map(x => [x.e.lon, x.e.lat])].map(q => q.join(',')).join(';');
+    const j = await osrmJSON(`${OSRM}/table/v1/driving/${coords}?sources=0;${idx}&destinations=1;${idx}&annotations=duration,distance`);
+    const T = j.durations, D = j.distances, abT = T[0][0], abD = D[0][0];
+    g.forEach((x, n) => {
+      const aS = T[0][n + 1], sB = T[n + 1][0];
+      m.set(x.e.i, aS == null || sB == null ? null : {t: Math.max(0, aS + sB - abT), km: Math.max(0, (D[0][n + 1] + D[n + 1][0] - abD) / 1000)});
+    });
+    if (i + 98 < falta.length) await espera(400);
+  }
+  cand.forEach(x => {x.det = m.get(x.e.i) ?? null});
+}
+function fijarDestino(lat, lon, label) {
+  st.destino = {lat, lon, label}; store.set('destino', st.destino); st.max = 30;
+  $('dest').value = label; pintar(true);
+}
+
 async function tiempos(c, cand) {
   const key = c.lat.toFixed(5) + ',' + c.lon.toFixed(5);
   if (!cacheT.has(key)) cacheT.set(key, new Map());
@@ -463,7 +532,7 @@ async function cargar() {
     const j = await r.json();
     meta = j; FUELS = j.combustibles;
     E = j.filas.map((f, i) => ({i, id: f[0], tv: f[1], pid: f[2], mid: f[3], r: f[4], d: f[5], m: f[6], p: f[7], cp: f[8], h: f[9], lat: f[10], lon: f[11], pr: f.slice(12)}));
-    porId = new Map(E.map(e => [e.id, e])); vivo.clear();
+    porId = new Map(E.map(e => [e.id, e])); vivo.clear(); restaurarGuardado();
     meta.hist = await fetch('historial.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : {}).catch(() => ({}));
     indexar(); chips(); frescura(); pintar();
   } catch (e) {
@@ -474,6 +543,23 @@ async function cargar() {
 const API = 'https://energia.serviciosmin.gob.es/ServiciosRestCarburantes/PreciosCarburantes/EstacionesTerrestres/FiltroProvincia/';
 const vivo = new Map();  // IDProvincia -> {t, fecha}
 let porId = new Map(), pidsVista = new Set(), descarga = Promise.resolve();
+// Última descarga buena de cada provincia, guardada en este dispositivo por si el Ministerio no responde
+const ultBuena = new Map();  // IDProvincia -> fecha
+function guardarProvincia(pid, j) {
+  try {localStorage.setItem('gas.ult.' + pid, JSON.stringify({fecha: j.Fecha, filas: j.ListaEESSPrecio.map(s => [s.IDEESS, s['Tipo Venta'] || 'P', s.IDMunicipio, s.Horario.trim(), ...FUELS.map(f => numES(s[f[2]]))])}))} catch {}
+  ultBuena.set(pid, j.Fecha);
+}
+function restaurarGuardado() {  // aplica lo guardado si es más reciente que la copia de GitHub
+  const base = meta.fecha ? hace(meta.fecha).f : 0;
+  try {
+    for (let k = 0; k < localStorage.length; k++) {
+      const key = localStorage.key(k); if (!key?.startsWith('gas.ult.')) continue;
+      const g = JSON.parse(localStorage.getItem(key)); if (!g?.fecha || hace(g.fecha).f <= base) continue;
+      for (const [id, tv, mid, h, ...pr] of g.filas) {const e = porId.get(id); if (e) Object.assign(e, {tv, mid, h, pr})}
+      ultBuena.set(key.slice(8), g.fecha);
+    }
+  } catch {}
+}
 const numES = v => v && v.trim() ? parseFloat(v.replace(',', '.')) : null;
 async function enDirecto(pids) {
   const faltan = [...pids].filter(p => !vivo.has(p) || Date.now() - vivo.get(p).t > 10 * 6e4);
@@ -485,7 +571,7 @@ async function enDirecto(pids) {
   let cambio = false;
   js.forEach((j, k) => {
     if (!j?.ListaEESSPrecio) {vivo.set(faltan[k], {t: Date.now(), fecha: vivo.get(faltan[k])?.fecha, error: true}); return}  // reintenta en 10 min o al recargar
-    vivo.set(faltan[k], {t: Date.now(), fecha: j.Fecha});
+    vivo.set(faltan[k], {t: Date.now(), fecha: j.Fecha}); guardarProvincia(faltan[k], j);
     for (const s of j.ListaEESSPrecio) {
       const pr = FUELS.map(f => numES(s[f[2]])), e = porId.get(s.IDEESS);
       if (e) {e.pr = pr; e.h = s.Horario.trim(); e.tv = s['Tipo Venta'] || 'P'; e.mid = s.IDMunicipio}
@@ -506,11 +592,12 @@ function frescura() {
   // El Ministerio marca cada respuesta con la hora de la consulta: los precios son los vigentes en ese momento
   const est = [...pidsVista].map(p => vivo.get(p)).filter(Boolean), fallo = est.some(v => v.error);
   const fechas = est.map(v => v.fecha).filter(Boolean).sort((a, b) => hace(a).f - hace(b).f);
+  const guardadas = [...pidsVista].map(p => ultBuena.get(p)).filter(Boolean).sort((a, b) => hace(a).f - hace(b).f);
   const hora = f => f.toLocaleTimeString('es-ES', {hour: '2-digit', minute: '2-digit'}), dia = f => f.toLocaleDateString('es-ES', {day: 'numeric', month: 'short'});
   const fBase = meta.fecha ? hace(meta.fecha).f : null;
   if (fallo) {
-    const f = fechas.length ? hace(fechas[0]).f : fBase;
-    $('fresco').innerHTML = `<span class="viejo">Ministerio sin respuesta<br>precios ${f && f.toDateString() === new Date().toDateString() ? 'de las ' + hora(f) : 'del ' + (f ? dia(f) : '—')}</span>`;
+    const f = fechas.length ? hace(fechas[0]).f : guardadas.length ? hace(guardadas[0]).f : fBase;
+    $('fresco').innerHTML = `<span class="viejo">Ministerio sin respuesta<br>precios ${f && f.toDateString() === new Date().toDateString() ? 'de las ' + hora(f) : 'del ' + (f ? dia(f) + ', ' + hora(f) : '—')}</span>`;
   } else if (fechas.length) {
     $('fresco').textContent = `Vigentes a las ${hora(hace(fechas[0]).f)}`;
   } else if (fBase) {
@@ -553,7 +640,7 @@ function aviso(t) {$('vacio').hidden = false; $('vacio').innerHTML = `<h2>Vaya</
 
 /* ---------- Pintar ---------- */
 let token = 0, mejorE = null;
-const lejos = x => x.t != null ? `${Math.max(1, Math.round(x.t / 60))} min · ${eur(x.dist, 1)} km` : x.dist != null ? `${eur(x.dist, 1)} km` : '';
+const lejos = x => x.ruta ? (x.t * 2 < 30 ? 'En tu ruta' : `+${Math.max(1, Math.round(x.t * 2 / 60))} min · +${eur(x.dist * 2, 1)} km de desvío`) : x.t != null ? `${Math.max(1, Math.round(x.t / 60))} min · ${eur(x.dist, 1)} km` : x.dist != null ? `${eur(x.dist, 1)} km` : '';
 const kmRuta = x => x.t != null ? x.dist : x.dist != null ? x.dist * 1.3 : 0;  // sin ruta real: línea recta × 1,3
 const valida = (e, fi) => e.pr[fi] != null && (st.restr || e.tv !== 'R') && (!st.abiertas || abierto(e.h) !== false);
 const importe = () => Math.max(5, Math.min(300, Math.round(+st.imp || 30))), consumo = () => Math.max(2, Math.min(20, +st.cons || 6)), prio = () => ['ahorro', 'equilibrio', 'rapidez'].includes(st.prio) ? st.prio : 'equilibrio';
@@ -571,7 +658,7 @@ function costear(x) {
 }
 const L1 = v => eur(v, 1) + ' l';
 const pierdes = (x, netRef) => Math.max(0, (netRef - x.net) * x.p);  // € de diferencia frente a otra opción
-const desglose = x => `${x.vl >= 0.05 ? `el viaje gasta ${L1(x.vl)}` : 'sin desvío'}${x.minIV >= 0.5 ? ` · ${Math.round(x.minIV)} min ida y vuelta` : ''}`;
+const desglose = x => `${x.vl >= 0.05 ? `${x.ruta ? 'el desvío' : 'el viaje'} gasta ${L1(x.vl)}` : 'sin desvío'}${x.minIV >= 0.5 ? ` · ${Math.round(x.minIV)} min ${x.ruta ? 'de desvío' : 'ida y vuelta'}` : ''}`;
 const ESTRELLA = on => `<svg viewBox="0 0 24 24" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2.8l2.8 5.8 6.4.8-4.7 4.4 1.2 6.3L12 17l-5.7 3.1 1.2-6.3-4.7-4.4 6.4-.8z"/></svg>`;
 
 function tarjeta(x, mejor, sufijo = '') {
@@ -698,7 +785,7 @@ function vacio(titulo, texto) {
   $('vacio').innerHTML = `<h2>${esc(titulo)}</h2>${texto}`;
 }
 function opcRes() {
-  const m = st.modo === 'tiempo' ? `${st.min} min en coche` : st.modo === 'km' ? `${st.radio} km a la redonda` : 'Zona dibujada';
+  const m = st.modo === 'tiempo' ? `${st.min} min en coche` : st.modo === 'km' ? `${st.radio} km a la redonda` : st.modo === 'ruta' ? (st.destino ? `De camino a ${st.destino.label}` : 'De camino') : 'Zona dibujada';
   $('filtrosTxt').textContent = `${m} · ${({total: 'más baratas', dist: 'más cercanas'}[st.orden] || 'recomendadas')} · ${importe()} €`;
 }
 
@@ -708,16 +795,18 @@ async function pintar(zoom = false) {
   if (fi >= 0 && E.length) {  // provincias de la zona visible -> precios en directo
     const R = modo === 'km' ? st.radio : st.min * 1.8, pids = new Set(st.favs.map(id => porId.get(id)?.pid).filter(Boolean));
     if (modo === 'zona' && st.zona) {for (const e of E) if (dentro(e.lat, e.lon, st.zona)) pids.add(e.pid)}
+    else if (modo === 'ruta' && c && st.destino) {const d = st.destino, m = .15; for (const e of E) if (e.lat > Math.min(c.lat, d.lat) - m && e.lat < Math.max(c.lat, d.lat) + m && e.lon > Math.min(c.lon, d.lon) - m && e.lon < Math.max(c.lon, d.lon) + m) pids.add(e.pid)}
     else if (c) {for (const e of E) if (Math.abs(e.lat - c.lat) < R / 100 && Math.abs(e.lon - c.lon) < R / 75 && km(c.lat, c.lon, e.lat, e.lon) <= R) pids.add(e.pid)}
     pidsVista = pids; frescura();
     descarga = enDirecto(pids).then(cambio => {if (cambio && tk === token) pintar()});
   }
   capa.clearLayers();
-  [yo, circulo, zonaPoly].forEach(l => l && l.remove());
+  [yo, circulo, zonaPoly, rutaLin, destMk].forEach(l => l && l.remove());
   if (c) yo = L.marker([c.lat, c.lon], {icon: L.divIcon({className: '', html: '<div class="yo"></div>', iconSize: [18, 18]}), interactive: false}).addTo(mapa);
   if (modo === 'zona' && st.zona && !dib.on) zonaPoly = L.polygon(st.zona, {color: '#e4002b', weight: 2, dashArray: '6 6', fillOpacity: .06, interactive: false}).addTo(mapa);
   if (fi < 0) return;
   if (modo === 'zona' && !st.zona) return vacio('Dibuja una zona para comparar', 'Pulsa <b>Dibujar zona</b> y toca el mapa para marcar sus vértices. Solo se compararán las gasolineras de dentro.<p><button class="btn rojo" data-dibujar>Dibujar zona</button></p>');
+  if (modo === 'ruta' && c && !st.destino) return vacio('¿A dónde vas?', 'Escribe tu destino en Ajustes («Voy a…») o toca el mapa donde vas. Te buscaré las gasolineras que te pillan de camino, contando solo el desvío.<p><button class="btn rojo" data-destino>Elegir destino</button></p>');
   if (modo !== 'zona' && !c) return vacio('¿Dónde vas a repostar?', 'Pulsa <b>Cerca de mí</b>, busca un municipio o código postal, o toca el mapa en el lugar que quieras.<p><button class="btn sec solo-movil" data-ver-mapa>Abrir el mapa</button></p>');
   $('vacio').hidden = true;
 
@@ -725,6 +814,31 @@ async function pintar(zoom = false) {
   if (modo === 'zona') {
     for (const e of E) if (e.pr[fi] != null && dentro(e.lat, e.lon, st.zona) && valida(e, fi)) res.push({e, p: e.pr[fi], dist: c ? km(c.lat, c.lon, e.lat, e.lon) : null});
     if (zoom) mapa.fitBounds(st.zona, {padding: [20, 20]});
+  } else if (modo === 'ruta') {
+    const d = st.destino;
+    destMk = L.marker([d.lat, d.lon], {icon: L.divIcon({className: '', html: '<div class="dest-mk"></div>', iconSize: [16, 16]}), interactive: false}).addTo(mapa);
+    $('resumen').hidden = false; $('resumen').innerHTML = '<div class="cargando">Calculando tu ruta…</div>';
+    let r;
+    try {r = await rutaAB(c, d)} catch (err) {
+      if (tk !== token) return;
+      return vacio('No se ha podido calcular la ruta', 'El servicio de rutas no responde ahora mismo. Prueba de nuevo en un momento o usa otro modo de búsqueda.');
+    }
+    if (tk !== token) return;
+    rutaLin = L.polyline(r.coords, {color: '#c8242c', weight: 4, opacity: .55, interactive: false}).addTo(mapa);
+    if (zoom) mapa.fitBounds(rutaLin.getBounds(), {padding: [24, 24]});
+    const cand = pasillo(r.coords, fi, Math.min(3, .4 + st.desvio * .25)).slice(0, 300);
+    if (cand.length === 300) nota = 'Se han calculado las 300 estaciones más cercanas a la ruta.';
+    $('resumen').innerHTML = '<div class="cargando">Calculando el desvío de cada gasolinera…</div>';
+    try {
+      await desvios(c, d, cand);
+      if (tk !== token) return;
+      res = cand.filter(x => x.det && x.det.t <= st.desvio * 60);
+      res.forEach(x => {x.ruta = true; x.t = x.det.t / 2; x.dist = x.det.km / 2});
+    } catch (err) {
+      if (tk !== token) return;
+      res = cand.filter(x => x.aRuta <= 1); res.forEach(x => {x.ruta = true; x.dist = x.aRuta * 1.3; x.t = x.dist / 50 * 3600});
+      nota = 'El servicio de rutas no responde: desvíos estimados en línea recta.';
+    }
   } else {
     const R = modo === 'km' ? st.radio : st.min * 1.8, near = [];
     for (const e of E) {
@@ -755,9 +869,9 @@ async function pintar(zoom = false) {
       if (zoom && res.length) mapa.fitBounds(L.latLngBounds(res.map(x => [x.e.lat, x.e.lon])).extend([c.lat, c.lon]), {padding: [20, 20], maxZoom: 15});
     }
   }
-  const donde = modo === 'zona' ? 'dentro de la zona dibujada' : modo === 'km' ? `a menos de ${st.radio} km de ${esc(c.label)}` : `a menos de ${st.min} min en coche de ${esc(c.label)}`;
+  const donde = modo === 'ruta' ? `de camino a ${esc(st.destino.label)} (desvío de hasta ${st.desvio} min)` : modo === 'zona' ? 'dentro de la zona dibujada' : modo === 'km' ? `a menos de ${st.radio} km de ${esc(c.label)}` : `a menos de ${st.min} min en coche de ${esc(c.label)}`;
   const filtros = [st.abiertas && 'desactivar «Solo abiertas»', !st.restr && 'incluir las de venta solo a socios'].filter(Boolean);
-  if (!res.length) return vacio('Sin estaciones', `No hay ninguna con ${esc(FUELS[fi][1])} ${donde}. ${modo === 'zona' ? 'Dibuja una zona más amplia' : 'Amplía la búsqueda'}, prueba otro combustible${filtros.length ? ' o, en Opciones, ' + filtros.join(' o ') : ''}.${nota ? `<p class="nota">${esc(nota)}</p>` : ''}`);
+  if (!res.length) return vacio('Sin estaciones', `No hay ninguna con ${esc(FUELS[fi][1])} ${donde}. ${modo === 'zona' ? 'Dibuja una zona más amplia' : modo === 'ruta' ? 'Aumenta el desvío máximo' : 'Amplía la búsqueda'}, prueba otro combustible${filtros.length ? ' o, en Opciones, ' + filtros.join(' o ') : ''}.${nota ? `<p class="nota">${esc(nota)}</p>` : ''}`);
 
   res.forEach(costear);
   const ps = res.map(x => x.p), min = Math.min(...ps), max = Math.max(...ps), rng = max - min || 1;
@@ -781,7 +895,8 @@ async function pintar(zoom = false) {
 
   const provs = {}; res.forEach(x => provs[x.e.p] = (provs[x.e.p] || 0) + 1);
   const prov = Object.entries(provs).sort((a, b) => b[1] - a[1])[0][0];
-  const notaDist = !c ? 'Marca tu punto de salida (Cerca de mí o toca el mapa) para sumar el viaje.'
+  const notaDist = modo === 'ruta' ? `Ruta de ${eur(cacheRuta.get(claveAB(c, st.destino))?.km || 0, 1)} km. El desvío es lo que añade parar en cada gasolinera a tu trayecto, por carretera y sin tráfico (OpenStreetMap · OSRM).`
+    : !c ? 'Marca tu punto de salida (Cerca de mí o toca el mapa) para sumar el viaje.'
     : modo !== 'tiempo' || nota ? 'Viaje estimado con la distancia en línea recta × 1,3 a 50 km/h de media.' : 'Viaje y tiempos por carretera sin tráfico (OpenStreetMap · OSRM).';
   const porque = masBarata !== mejor && pierdes(mejor, masBarata.net) >= 0.01
     ? `${esc(masBarata.e.r)} (${esc(masBarata.e.m)}) sale ${eur(pierdes(mejor, masBarata.net), 2)} € más barata, pero son ${Math.max(1, Math.round(masBarata.minIV - mejor.minIV))} min más de viaje.` : '';
@@ -793,7 +908,7 @@ async function pintar(zoom = false) {
       <div class="hrow"><div class="hp num">${eur(mejor.p).slice(0, -1)}<sup>${eur(mejor.p).slice(-1)}</sup></div>
         <div><div class="hn">${esc(mejor.e.r)}</div><div class="hs">${esc(mejor.e.m)}${lejos(mejor) ? ' · ' + lejos(mejor) : ''}${(() => {const a = abierto(mejor.e.h); return a === null ? '' : a ? ' · <span class="ab">Abierta</span>' : ' · <span class="ce">Cerrada</span>'})()}</div></div></div>
       <div class="hlit">Con ${importe()} € te llevas <b class="num">${L1(mejor.lit)}</b><div class="nota">${desglose(mejor)}</div></div>
-      ${extraL * mediaP >= 0.01 ? `<div>Ahorras <span class="ahorro num">${eur(extraL * mediaP, 2)} €</span> frente a la media de la zona.</div>` : ''}
+      ${extraL * mediaP >= 0.01 ? `<div>Ahorras <span class="ahorro num">${eur(extraL * mediaP, 2)} €</span> frente a la media ${modo === 'ruta' ? 'de tu ruta' : 'de la zona'}.</div>` : ''}
       ${porque ? `<div class="nota">${porque}</div>` : ''}
       ${cerrada ? `<div class="nota">${esc(cerrada.e.r)} (${esc(cerrada.e.m)}) sale ${eur(pierdes(mejor, cerrada.net), 2)} € más barata, pero ahora está cerrada.</div>` : ''}
       <a class="btn rojo" href="${ruta(mejor.e)}" target="_blank" rel="noopener">Cómo llegar</a>
@@ -842,6 +957,22 @@ $('q').addEventListener('keydown', e => {
 });
 $('sug').addEventListener('mousedown', e => {const li = e.target.closest('li[data-i]'); if (li) {e.preventDefault(); elegir(+li.dataset.i)}});
 $('q').addEventListener('blur', () => setTimeout(() => $('sug').classList.remove('on'), 150));
+let sugsD = [];
+$('dest').value = st.destino?.label || '';
+$('dest').addEventListener('input', () => {
+  const q = norm($('dest').value.trim());
+  if (q.length < 2) {$('sugD').classList.remove('on'); return}
+  const esCP = /^\d+$/.test(q);
+  sugsD = lugares.filter(p => p.cp === esCP && p.key.includes(q)).sort((a, b) => (b.key.startsWith(q) - a.key.startsWith(q)) || b.n - a.n).slice(0, 6);
+  $('sugD').innerHTML = sugsD.length ? sugsD.map((p, i) => `<li role="option" data-i="${i}"><span>${esc(p.label)}</span><small>${esc(p.sub)}</small></li>`).join('') : '<li><small>Sin resultados</small></li>';
+  $('sugD').classList.add('on');
+});
+const elegirDest = i => {const p = sugsD[i]; if (!p) return; $('sugD').classList.remove('on'); $('dest').blur(); fijarDestino(p.lat, p.lon, p.cp ? 'CP ' + p.label : p.label)};
+$('dest').addEventListener('keydown', e => {if (e.key === 'Enter') {e.preventDefault(); elegirDest(0)}});
+$('sugD').addEventListener('mousedown', e => {const li = e.target.closest('li[data-i]'); if (li) {e.preventDefault(); elegirDest(+li.dataset.i)}});
+$('dest').addEventListener('blur', () => setTimeout(() => $('sugD').classList.remove('on'), 150));
+$('desvio').value = st.desvio;
+$('desvio').addEventListener('change', e => {st.desvio = +e.target.value; store.set('desvio', st.desvio); st.max = 30; pintar()});
 
 /* ---------- Controles ---------- */
 $('gps').addEventListener('click', gps);
@@ -927,6 +1058,7 @@ document.addEventListener('click', e => {const b = e.target.closest('.leaflet-po
 $('vacio').addEventListener('click', e => {
   if (e.target.closest('[data-ver-mapa]')) setVista('mapa');
   if (e.target.closest('[data-dibujar]')) empezarDibujo();
+  if (e.target.closest('[data-destino]')) {abrirAjustes(true); scrollTo(0, 0); setTimeout(() => $('dest').focus(), 100)}
 });
 $('nav').value = st.nav;
 $('nav').addEventListener('change', e => {st.nav = e.target.value; store.set('nav', st.nav); pintar()});
@@ -945,7 +1077,7 @@ const PASOS = [
   {sel: '#chips', t: 'Tu combustible', p: 'Elige qué echas: gasolina 95, 98, diésel… Desliza a los lados para ver todos.'},
   {sel: '#filtros', t: 'Ajustes', p: 'Aquí ves un resumen de tu búsqueda. Tócalo para abrir todos los ajustes.'},
   {sel: '#ajustes', antes: () => abrirAjustes(true), despues: () => abrirAjustes(false), t: 'Todo en un panel',
-   p: 'Elige cómo buscar (tiempo en coche, kilómetros o una zona que dibujes) y hasta dónde, cuánto dinero vas a echar, tu prioridad (ahorrar al máximo o desviarte poco), tu consumo y con qué app quieres que te guíe.'},
+   p: 'Elige cómo buscar: por tiempo en coche, kilómetros, una zona que dibujes o «De camino», si ya vas a hacer un trayecto y quieres repostar sin desviarte. También eliges hasta dónde, cuánto dinero vas a echar, tu prioridad (ahorrar al máximo o desviarte poco), tu consumo y con qué app quieres que te guíe.'},
   {sel: '#recargar', t: 'Precios del momento', p: 'Los precios se consultan al Ministerio cada vez que abres la app. Arriba ves a qué hora son, y con este botón vuelves a consultarlos.'},
   {sel: () => movil() ? '#vista' : '#mapa', t: 'Lista y mapa', p: 'La gasolinera recomendada sale arriba. Toca cualquier gasolinera para ver más información: sus precios de los últimos días y cómo llegar.'},
 ];
