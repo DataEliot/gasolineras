@@ -507,8 +507,17 @@ function frescura() {
 /* ---------- Buscador de calles, sitios y municipios ---------- */
 const ES_DIR = /\d|^(c\/|calle|carrer|cl |av|pl\b|pla[zcç]|pz|paseo|passeig|cami|ctra|carretera|ronda|rda|travesia|urb)/;
 const cS = new Map();
-async function photon(q, cerca) {
-  const c = st.centro, z = cerca && c ? `&bbox=${c.lon - .8},${c.lat - .6},${c.lon + .8},${c.lat + .6}` : '&bbox=-18.3,27.5,4.4,43.9';
+function enMunicipio(nq) {  // «pabellón paterna» → buscar «pabellón» dentro del Paterna más cercano
+  const c = st.centro; if (!c) return null; let m = null;
+  for (const p of lugares) {
+    if (p.label.startsWith('CP ')) continue;
+    const k = p.key.split('/').find(k => k.length > 2 && nq.endsWith(' ' + k)); if (!k) continue;
+    const d = km(c.lat, c.lon, p.lat, p.lon); if (d < 150 && (!m || d < m.d)) m = {...p, d, q: nq.slice(0, -k.length).replace(/\s(en|de|del|la|el|d)?\s*$/, '').trim()};
+  }
+  return m && m.q.length > 2 ? m : null;
+}
+async function photon(q, cerca, en) {
+  const c = en || st.centro, z = en ? `&bbox=${c.lon - .07},${c.lat - .055},${c.lon + .07},${c.lat + .055}` : cerca && c ? `&bbox=${c.lon - .8},${c.lat - .6},${c.lon + .8},${c.lat + .6}` : '&bbox=-18.3,27.5,4.4,43.9';
   const j = await pedir(`https://photon.komoot.io/api/?limit=6&q=${encodeURIComponent(q)}${c ? `&lat=${c.lat.toFixed(3)}&lon=${c.lon.toFixed(3)}` : ''}${z}`, 6000);
   return j.features.map(({properties: p, geometry: g}) => {
     const calle = [p.street, p.housenumber].filter(Boolean).join(' '), ciudad = p.city || p.town || p.village || p.county || p.state;
@@ -534,7 +543,9 @@ function buscador(inp, ul, elegido, vaciado = () => {}) {
   const cerrar = () => {ul.hidden = true; sel = -1};
   const ver = (info = '', mas = true) => {
     const q = inp.value.trim();
-    ul.innerHTML = sugs.map((p, i) => `<li data-i="${i}" class="${i === sel ? 'sel' : ''}">${esc(p.label)}<small>${esc(p.sub)}</small></li>`).join('') + (info ? `<li class="info">${info}</li>` : '') + (mas && q.length > 2 ? `<li class="mas-s" data-mas>Buscar «${esc(q)}»</li>` : '');
+    const c = st.centro, m = mas && q.length > 2 ? `<li class="mas-s" data-mas>Buscar «${esc(q)}»</li>` : '', en = m && enMunicipio(norm(q));
+    const flojo = !info && m && sugs.length && c && !sugs.some(p => p.key || p.cc || (en ? norm(p.sub).includes(en.key.split('/')[0]) : km(c.lat, c.lon, p.lat, p.lon) < 60));  // nada convincente: «Buscar» va primero
+    ul.innerHTML = (flojo ? m : '') + sugs.map((p, i) => `<li data-i="${i}" class="${i === sel ? 'sel' : ''}">${esc(p.label)}<small>${esc(p.sub)}</small></li>`).join('') + (info ? `<li class="info">${info}</li>` : '') + (flojo ? '' : m);
     ul.hidden = false;
   };
   const elegir = async p => {
@@ -564,8 +575,9 @@ function buscador(inp, ul, elegido, vaciado = () => {}) {
       let r = cS.get(nq);
       if (!r) {
         const dir = ES_DIR.test(nq), [cc, ph] = await Promise.all([dir ? carto(q).catch(() => []) : [], photon(q, true).catch(() => null)]);
-        let ph2 = []; if (t === turno && st.centro && ph && ph.length < 2 && cc.length < 2) ph2 = await photon(q, false).catch(() => []);
-        const p = [...(ph || []), ...ph2]; r = [...cc.filter(x => x.r < 2), ...p.filter(x => !x.poco), ...cc.filter(x => x.r === 2), ...p.filter(x => x.poco)];
+        const en = enMunicipio(nq), dentroDe = t === turno && en ? (await photon(en.q, true, en).catch(() => [])).sort((a, b) => norm(b.sub).includes(en.key.split('/')[0]) - norm(a.sub).includes(en.key.split('/')[0])) : [];
+        let ph2 = []; if (t === turno && st.centro && ph && ph.length < 2 && cc.length < 2 && !dentroDe.length) ph2 = await photon(q, false).catch(() => []);
+        const p = [...dentroDe, ...(ph || []), ...ph2]; r = [...cc.filter(x => x.r < 2), ...p.filter(x => !x.poco), ...cc.filter(x => x.r === 2), ...p.filter(x => x.poco)];
         if (ph && r.length) cS.set(nq, r);
       }
       if (t !== turno) return; sugs = unicos([...loc, ...r]).slice(0, 7); ver();
