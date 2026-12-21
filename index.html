@@ -51,7 +51,6 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 .logo{width:26px;height:26px;flex:none}
 .estado{display:flex;align-items:center;gap:2px}
 .fresco{font-size:13px;line-height:1.25;color:var(--mut);text-align:right}
-.viejo{color:var(--red-txt)}
 .recargar{width:44px;height:44px;margin-right:-12px;display:grid;place-items:center;border:0;background:none}
 .girando svg{animation:girar .8s linear infinite}
 @keyframes girar{to{transform:rotate(360deg)}}
@@ -490,7 +489,7 @@ function enDirecto(pids, forzar = false) {
       }
       vivo.set(p, {t: Date.now(), fecha: j.Fecha}); ultBuena.set(p, j.Fecha); store.set('ult.' + p, {fecha: j.Fecha, filas});
       return true;
-    }).catch(() => {vivo.set(p, {t: Date.now(), error: true}); return false}).finally(() => enVuelo.delete(p));
+    }).catch(() => {vivo.set(p, {t: Date.now(), error: true}); setTimeout(refrescar, 65000); return false}).finally(() => enVuelo.delete(p));
     enVuelo.set(p, q); return q;
   })).then(r => {frescura(); return r.some(Boolean)});
 }
@@ -499,8 +498,7 @@ function frescura() {
   const cuando = f => f.toDateString() === new Date().toDateString() ? 'de las ' + hora(f) : 'del ' + f.toLocaleDateString('es-ES', {day: 'numeric', month: 'short'});
   const vieja = l => l.map(aFecha).sort((a, b) => a - b)[0];
   if (!ps.length) return $('fresco').textContent = '';
-  if (ps.some(p => vivo.get(p)?.error)) $('fresco').innerHTML = `<span class="viejo">Ministerio sin respuesta<br>precios ${cuando(vieja(ps.map(p => ultBuena.get(p) || meta.fecha)))}</span>`;
-  else if (ps.every(p => vivo.get(p)?.fecha)) $('fresco').textContent = 'Precios ' + cuando(vieja(ps.map(p => vivo.get(p).fecha)));
+  if (ps.every(p => vivo.has(p))) $('fresco').textContent = 'Precios ' + cuando(vieja(ps.map(p => vivo.get(p).fecha || ultBuena.get(p) || meta.fecha)));
   else $('fresco').textContent = 'Actualizando…';
 }
 
@@ -619,13 +617,15 @@ $('cDestino').addEventListener('click', e => {
   if (!s) return pedirSitio(k);
   fijarDestino(st.destino?.label === NOMBRE[k] ? null : {...s, label: NOMBRE[k]});
 });
-function gps(auto = false) {
+const permiso = async () => {try {return (await navigator.permissions.query({name: 'geolocation'})).state === 'granted'} catch {return false}};
+async function gps(auto = false) {  // auto: solo si ya hay permiso, para que nunca salte la pregunta sin pulsar «Cerca de mí»
+  if (auto && !await permiso()) return;
   if (!navigator.geolocation) return auto || toast('Este navegador no da tu ubicación. Escribe una calle o un municipio.');
   const b = $('gps'), s = b.querySelector('span'); if (!auto) {b.disabled = true; s.textContent = 'Buscando…'}
   const fin = () => {b.disabled = false; s.textContent = 'Cerca de mí'};
   navigator.geolocation.getCurrentPosition(({coords: c}) => {
-    fin(); tGps = Date.now(); const a = st.centro;
-    if (auto && a?.label === MIO && km(a.lat, a.lon, c.latitude, c.longitude) < .2) return;  // casi en el mismo sitio: no recalcular
+    fin(); const a = st.centro, nueva = !tGps; tGps = Date.now();
+    if (auto && !nueva && a?.label === MIO && km(a.lat, a.lon, c.latitude, c.longitude) < .2) return;  // casi en el mismo sitio: no recalcular
     fijarCentro(c.latitude, c.longitude, MIO);
   }, e => {fin(); if (!auto) toast(e.code === 1 ? 'No tengo permiso para ver tu ubicación. Actívalo en los ajustes del móvil o escribe una calle.' : 'No he podido encontrar tu ubicación. Prueba otra vez o escribe una calle.')},
   {enableHighAccuracy: true, timeout: 10000, maximumAge: 60000});
@@ -725,7 +725,7 @@ async function pintar(encaja = false) {
   }
   res.forEach(costear);
   if (st.abiertas) res = res.filter(llegaAbierta);
-  const F = FUELS[fi][1], donde = m === 'ruta' ? `de camino a ${esc(d.label)}` : m === 'zona' ? 'en tu zona' : `a menos de ${m === 'km' ? st.radio + ' km' : st.min + ' min'} de ${c.label === MIO ? 'ti' : esc(c.label)}`;
+  const F = FUELS[fi][1], donde = m === 'ruta' ? `de camino a ${esc(d.label)}` : m === 'zona' ? 'en tu zona' : `a menos de ${m === 'km' ? st.radio + ' km' : st.min + ' min'} de ${c.label !== MIO ? esc(c.label) : tGps ? 'ti' : 'tu última ubicación'}`;
   if (!res.length) return pintarFavs(), vacio('No hay ninguna por ahí', `No encuentro ${esc(F)} ${donde}${st.abiertas ? ' que esté abierta' : ''}. ${m === 'ruta' ? 'Prueba con más desvío.' : 'Prueba a buscar más lejos.'}<br><button class="btn rojo" data-mas-lejos>${m === 'zona' ? 'Dibujar otra zona' : m === 'ruta' ? 'Aceptar más desvío' : 'Buscar más lejos'}</button><button class="btn" data-ajustes>Cambiar ajustes</button>`);
   $('vacio').hidden = true;
 
@@ -947,18 +947,15 @@ $('verTuto').onclick = () => {cerrarHoja(); setVista('lista'); scrollTo(0, 0); s
 /* ---------- Arranque y vuelta a la app ---------- */
 async function arrancar() {
   valores(); pintarDescs(); pintarSitios();
-  if (st.centro) {$('q').value = st.centro.label === MIO ? '' : st.centro.label; if (st.centro.label === MIO) $('q').placeholder = MIO}
+  if (st.centro) {$('q').value = st.centro.label === MIO ? '' : st.centro.label; if (st.centro.label === MIO) $('q').placeholder = 'Última ubicación'}
   try {await cargarBase()} catch {$('fresco').textContent = ''; return vacio('Sin conexión', 'No he podido cargar las gasolineras. Comprueba tu conexión y pulsa el botón de recargar.')}
   medir(); pintar(true);
   if (!store.get('tuto2', 0)) setTimeout(() => {if (!document.body.dataset.hoja) {scrollTo(0, 0); tutorial(0)}}, 500);
-  if (!st.centro || st.centro.label === MIO) {
-    let ok = st.centro?.label === MIO; try {const p = await navigator.permissions.query({name: 'geolocation'}); ok = p.state === 'granted' || ok && p.state !== 'denied'} catch {}
-    if (ok) gps(true);
-  }
+  if (st.centro?.label === MIO) gps(true);
 }
 async function refrescar() {  // sin recargar la app: solo lo que haya caducado
   if (document.hidden || !E.length || dib.on) return;
-  if (st.centro?.label === MIO && Date.now() - tGps > 5 * 6e4) {tGps = Date.now(); gps(true)}
+  if (st.centro?.label === MIO && Date.now() - tGps > 5 * 6e4) gps(true)
   const tk = turno; if (await enDirecto(pidsVista) && tk === turno) pintar();
 }
 document.addEventListener('visibilitychange', refrescar); setInterval(refrescar, 5 * 6e4);

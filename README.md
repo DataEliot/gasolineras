@@ -36,5 +36,5 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 ## Mantenimiento
 
 - La Action guarda el historial una vez al día con un commit, lo que también mantiene el repositorio activo (GitHub pausa los workflows programados tras 60 días sin actividad).
-- Si una ejecución falla (la API del Ministerio a veces tarda o se cae), la web sigue mostrando los últimos datos publicados, y la página avisa en rojo cuando el Ministerio no responde y de cuándo son los precios.
+- Si una ejecución falla (la API del Ministerio a veces tarda o se cae), la web sigue mostrando los últimos datos publicados. Arriba se ve siempre de cuándo son los precios.
 - Probar en local: `python build.py && cp index.html _site/ && python -m http.server -d _site`. Después abre `http://localhost:8000`.
