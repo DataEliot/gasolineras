@@ -2,7 +2,10 @@
 
 Web para encontrar la gasolinera más barata cerca de ti, con los precios oficiales del Ministerio.
 
-- **Actualización automática:** una GitHub Action descarga los precios cada 30 minutos y vuelve a publicar la web. Cada vez que abres la página se cargan los datos más recientes, y si la tienes abierta se recargan cada 10 minutos.
+- **Precios en directo:** cada móvil pide los precios de su provincia directamente al Ministerio. `data.json`, publicado por la GitHub Action, es la base de estaciones y la copia de reserva.
+- **De camino:** busca cualquier destino (calle, local, municipio) y compara las gasolineras por el desvío real.
+- **Servicios que usa:** OSRM para las rutas; Photon, CartoCiudad y Nominatim para el buscador; OpenStreetMap para el mapa. Ninguno necesita clave.
+- **Privacidad:** Casa, Trabajo, favoritas y descuentos se guardan solo en el dispositivo.
 - **Alojamiento:** GitHub Pages. Es gratis y funciona en móvil y ordenador sin servidor propio.
 
 ## Ficheros
@@ -12,7 +15,7 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 | `index.html` | La web completa: buscador, mapa (Leaflet + OpenStreetMap) y lista |
 | `build.py` | Descarga la API, genera `data.json` y actualiza `historial.json` (solo librería estándar) |
 | `historial.json` | Precio medio diario por provincia y combustible (lo actualiza la Action) |
-| `sw.js`, `manifest.webmanifest`, `icon-*.png` | Instalación como app en el móvil y funcionamiento con mala cobertura |
+| `sw.js`, `manifest.webmanifest`, `icono-*.png` | Instalación como app en el móvil y funcionamiento con mala cobertura |
 | `.github/workflows/actualizar.yml` | Ejecuta `build.py` cada 30 min y publica en GitHub Pages |
 
 ## Publicarla (unos 5 minutos)
@@ -33,5 +36,5 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 ## Mantenimiento
 
 - La Action guarda el historial una vez al día con un commit, lo que también mantiene el repositorio activo (GitHub pausa los workflows programados tras 60 días sin actividad).
-- Si una ejecución falla (la API del Ministerio a veces tarda o se cae), la web sigue mostrando los últimos datos publicados, y la página indica en rojo cuándo los datos tienen más de 3 horas.
+- Si una ejecución falla (la API del Ministerio a veces tarda o se cae), la web sigue mostrando los últimos datos publicados, y la página avisa en rojo cuando el Ministerio no responde y de cuándo son los precios.
 - Probar en local: `python build.py && cp index.html _site/ && python -m http.server -d _site`. Después abre `http://localhost:8000`.

@@ -1,27 +1,22 @@
-// Service worker: la web abre al instante y funciona con mala cobertura.
-// - Página, datos y precios en directo del Ministerio: primero red (siempre lo último);
-//   la copia guardada solo se usa si no hay conexión.
-// - Precios de días pasados (no cambian), Leaflet e iconos: primero la copia guardada.
-// - Rutas (OSRM) y teselas del mapa: solo red.
-const CACHE = 'surtidor-v7';  // al cambiar el nombre se borran las copias antiguas
-const BASE = ['./', 'index.html', 'manifest.webmanifest', 'icono-192.png',
-  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css',
-  'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js'];
-
-self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));
-});
-self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
+// Surtidor: abre al instante y aguanta la mala cobertura.
+// - La página: red primero, pero si tarda más de 2,5 s se abre la copia guardada.
+// - La base de gasolineras: copia guardada al momento y se renueva por detrás (los precios en directo van encima).
+// - Días pasados (no cambian), Leaflet e iconos: copia guardada.
+// - Precios en directo, rutas, buscadores y teselas: siempre red, sin tocar.
+const CACHE = 'surtidor-v8', CDN = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+const BASE = ['./', 'manifest.webmanifest', 'icono-192.png', CDN + 'leaflet.min.css', CDN + 'leaflet.min.js'];
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || /project-osrm|tile\.openstreetmap/.test(url.host)) return;
-  const guardar = r => {if (r.ok) {const copia = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copia))} return r};
-  const primeroCache = /cdnjs\.cloudflare\.com/.test(url.host) || /\.png$|manifest/.test(url.pathname)
-    || (/serviciosmin/.test(url.host) && /EstacionesTerrestresHist/.test(url.pathname));
-  e.respondWith(primeroCache
-    ? caches.match(e.request).then(r => r || fetch(e.request).then(guardar))
-    : (/serviciosmin/.test(url.host) ? fetch(url.href, {cache: 'no-store', headers: {Accept: 'application/json'}}) : fetch(e.request))
-        .then(guardar).catch(() => caches.match(e.request, {ignoreSearch: true})));
+  const u = new URL(e.request.url); if (e.request.method !== 'GET') return;
+  const copia = () => caches.match(e.request, {ignoreSearch: true});
+  const red = () => fetch(e.request).then(r => {if (r.ok) {const c = r.clone(); e.waitUntil(caches.open(CACHE).then(k => k.put(e.request, c)))} return r});
+  if (e.request.mode === 'navigate' && u.origin === location.origin) {
+    const r = red(); r.catch(() => {});
+    e.respondWith(Promise.race([r, new Promise((_, no) => setTimeout(no, 2500))]).catch(async () => await copia() || await caches.match('./') || r));
+  } else if (u.origin === location.origin && u.pathname.endsWith('data.json')) {
+    e.respondWith(copia().then(c => {const r = red(); if (c) {e.waitUntil(r.catch(() => {})); return c} return r}));
+  } else if (u.origin === location.origin || u.href.startsWith(CDN) || /EstacionesTerrestresHist\/FiltroMunicipio/.test(u.pathname)) {
+    e.respondWith(copia().then(c => c || red()));
+  }
 });
