@@ -30,7 +30,7 @@ COMBUSTIBLES = {
     'glp': ('Precio Gases licuados del petróleo', 'GLP'),
 }
 SITE, HIST = Path('_site'), Path('historial.json')
-PUBLICADA = 'https://elitoq.github.io/gasolineras/data.json'  # copia de respaldo si la API no responde
+PUBLICADA = 'https://eliotfq.github.io/gasolineras/data.json'  # copia de respaldo si la API no responde
 DIAS_HIST, RELLENO_POR_EJECUCION = 120, 4
 
 
