@@ -12,7 +12,8 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 
 | Fichero | Qué hace |
 |---|---|
-| `index.html` | La web completa: buscador, mapa (Leaflet + OpenStreetMap) y lista |
+| `index.html`, `app-*.js` | La web completa: buscador, mapa (Leaflet + OpenStreetMap) y lista |
+| `leaflet-1.9.4.*` | El mapa, guardado aquí para no cargar código de otros servidores (licencia BSD-2) |
 | `build.py` | Descarga la API, genera `data.json` y actualiza `historial.json` (solo librería estándar) |
 | `historial.json` | Precio medio diario por provincia y combustible (lo actualiza la Action) |
 | `sw.js`, `manifest.webmanifest`, `icono-*.png` | Instalación como app en el móvil y funcionamiento con mala cobertura |
@@ -37,7 +38,7 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 
 - La Action guarda el historial una vez al día con un commit, lo que también mantiene el repositorio activo (GitHub pausa los workflows programados tras 60 días sin actividad).
 - Si una ejecución falla (la API del Ministerio a veces tarda o se cae), la web sigue mostrando los últimos datos publicados. Arriba se ve siempre de cuándo son los precios.
-- Probar en local: `python build.py && cp index.html _site/ && python -m http.server -d _site`. Después abre `http://localhost:8000`.
+- Probar en local: `python build.py && cp index.html *.js *.css *.png *.webmanifest _site/ && python -m http.server -d _site`. Después abre `http://localhost:8000`.
 
 ## Autor
 
