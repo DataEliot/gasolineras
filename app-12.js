@@ -392,7 +392,7 @@ const ESTRELLA = on => `<svg viewBox="0 0 24 24" width="20" height="20" fill="${
 /* ---------- Pintar ---------- */
 let turno = 0, mejorId = null, orden = [], refNet = null;
 function vacio(t, txt) {$('resumen').hidden = true; $('lista').innerHTML = ''; $('vacio').hidden = false; $('vacio').innerHTML = `<h2>${esc(t)}</h2><p>${txt}</p>`; orden = []; etiquetar()}
-const cargando = t => {$('vacio').hidden = true; $('lista').innerHTML = ''; $('resumen').hidden = false; $('resumen').innerHTML = `<div class="cargando">${t}</div>`};
+const cargando = (t, hecho = []) => {$('vacio').hidden = true; $('lista').innerHTML = ''; $('resumen').hidden = false; $('resumen').innerHTML = `<div class="cargando" role="status">${hecho.map(h => `<p class="hecho">${h}</p>`).join('')}<p class="ahora">${t}</p></div>`};
 function textos() {
   const m = modoAct(), F = FUELS[fIdx()]?.[1] || '';
   $('filtrosTxt').textContent = `${F}, ${importe()} €, ${m === 'ruta' ? `de camino a ${st.destino.label}` : m === 'tiempo' ? `a ${st.min} min` : m === 'km' ? `a ${st.radio} km` : 'en tu zona'}`;
@@ -410,33 +410,34 @@ function provincias(m, c, d) {
     : Math.abs(e.lat - c.lat) < R / 100 && km(c.lat, c.lon, e.lat, e.lon) <= R)) s.add(e.pid);
   return s;
 }
+const dondeP = () => {const n = [...new Set([...pidsVista].map(p => E.find(e => e.pid === p)?.p.split('/')[0].trim()).filter(Boolean))]; return n.length === 1 ? ' en ' + esc(n[0]) : n.length ? ` en ${n.length} provincias` : ''};
 async function pintar(encaja = false) {
   const tk = ++turno, viejo = () => tk !== turno, fi = fIdx(), c = st.centro, d = st.destino, m = modoAct();
   if (fi < 0) return;
   textos(); base.clearLayers();
   if (c) L.marker([c.lat, c.lon], {icon: L.divIcon({className: '', html: '<div class="yo"></div>', iconSize: [20, 20]}), interactive: false}).addTo(base);
   if (d) L.marker([d.lat, d.lon], {icon: L.divIcon({className: '', html: '<div class="dest-mk"></div>', iconSize: [18, 18]}), interactive: false}).addTo(base);
-  capa.clearLayers(); etiq.clearLayers(); resX = new Map();
+  capa.clearLayers(); etiq.clearLayers(); resX = new Map(); refM = null;
   if (m !== 'zona' && !c) {pidsVista = new Set(); frescura(); pintarFavs(); return vacio('¿Dónde vas a repostar?', 'Usa tu ubicación o escribe una calle, un sitio o un municipio. Si ya vas a algún lado, dime a dónde y te busco gasolineras que te pillen de camino.<br><button class="btn rojo" data-gps>Usar mi ubicación</button><button class="btn" data-mapa>Elegir en el mapa</button>')}
   if (m === 'zona' && !st.zona) return vacio('Dibuja tu zona', 'Toca en el mapa las esquinas de la zona que quieras comparar.<br><button class="btn rojo" data-dibujar>Dibujar zona</button>');
   if (m === 'ruta' && km(c.lat, c.lon, d.lat, d.lon) < .3) {pintarFavs(); return vacio(`Ya estás en ${d.label}`, 'El destino es donde estás ahora. Elige otro o busca por aquí cerca.<br><button class="btn rojo" data-sindest>Buscar aquí cerca</button>')}
 
   pidsVista = provincias(m, c, d); const extra = new Set([...pidsVista, ...st.favs.map(id => porId.get(id)?.pid).filter(Boolean)]), descarga = enDirecto(extra); frescura();
   const reciente = [...pidsVista].every(p => vivo.get(p)?.fecha || ultBuena.has(p) && minDesde(ultBuena.get(p)) < 1440);
-  if (!reciente) {cargando('Consultando los precios de hoy…'); await descarga; if (viejo()) return}  // nunca enseñar de entrada precios de hace días
+  if (!reciente) {cargando(`Consultando los precios de hoy${dondeP()}…`); await descarga; if (viejo()) return}  // nunca enseñar de entrada precios de hace días
   else descarga.then(cambio => {if (cambio && !viejo()) pintar()});
 
-  let res = [], nota = '';
+  const nE = E.reduce((t, e) => t + pidsVista.has(e.pid), 0), leidos = [`${nE.toLocaleString('es-ES')} gasolineras con precios de hoy${dondeP()}`]; let res = [], nota = '';
   if (m === 'zona') {
     L.polygon(st.zona, {color: ROJO, weight: 2, dashArray: '6 6', fillOpacity: .06, interactive: false}).addTo(base);
     for (const e of E) if (valida(e, fi) && dentro(e.lat, e.lon, st.zona)) res.push({e, p: e.pr[fi], dist: c ? km(c.lat, c.lon, e.lat, e.lon) : null});
   } else if (m === 'ruta') {
-    let r; if (!cR.has(claveAB(c, d))) cargando('Calculando tu ruta…');
+    let r; if (!cR.has(claveAB(c, d))) cargando('Calculando tu ruta…', leidos);
     try {r = await rutaAB(c, d)} catch {return viejo() || vacio('No puedo calcular la ruta', 'El servicio de rutas no responde ahora mismo.<br><button class="btn rojo" data-otra>Probar otra vez</button><button class="btn" data-sindest>Buscar aquí cerca</button>')}
     if (viejo()) return;
     L.polyline(r.coords, {color: ROJO, weight: 5, opacity: .5, interactive: false}).addTo(base);
     const cand = pasillo(r.coords, fi, Math.min(3, .4 + st.desvio * .25)).slice(0, 300), ya = cD.get(claveAB(c, d));
-    if (cand.some(x => !ya?.has(x.e.id))) cargando('Mirando qué gasolineras te pillan de camino…');
+    if (cand.some(x => !ya?.has(x.e.id))) cargando(`Mirando cuáles de estas ${cand.length} te pillan de camino…`, [...leidos, 'Ruta calculada']);
     try {await desvios(c, d, cand); if (viejo()) return; res = cand.filter(x => x.det && x.det.t <= st.desvio * 60)}
     catch {if (viejo()) return; nota = 'El servicio de rutas no responde: el desvío es aproximado.'; res = cand.filter(x => x.aRuta <= 1); res.forEach(x => {x.det = {km: x.aRuta * 2.6, t: x.aRuta * 2.6 / 50 * 3600}})}
     res.forEach(x => {x.ruta = true});
@@ -446,7 +447,7 @@ async function pintar(encaja = false) {
     if (m === 'km') {res = near; L.circle([c.lat, c.lon], {radius: R * 1000, color: ROJO, weight: 1.5, fill: false, dashArray: '4 6', interactive: false}).addTo(base)}
     else {
       const cand = near.sort((a, b) => a.dist - b.dist).slice(0, 300), ya = cT.get(claveAB(c));
-      if (cand.some(x => !ya?.has(x.e.id))) cargando('Calculando cuánto tardas a cada una…');
+      if (cand.some(x => !ya?.has(x.e.id))) cargando(`Comparando ${cand.length} de tu zona, contando el viaje…`, leidos);
       try {await tiempos(c, cand); if (viejo()) return; res = cand.filter(x => x.t != null && x.t <= st.min * 60)}
       catch {if (viejo()) return; res = near.filter(x => x.dist <= st.min * .8); nota = 'El servicio de rutas no responde: las distancias son en línea recta.'}
     }
@@ -463,6 +464,7 @@ async function pintar(encaja = false) {
   const mejor = reco[0], barata = total[0], cerrada = res.filter(x => !ab.get(x)).sort((a, b) => a.coste - b.coste)[0];
   const lista = st.orden === 'total' ? total : st.orden === 'dist' ? [...res].sort((a, b) => cerca(a) - cerca(b)) : reco;
   const media = res.reduce((s, x) => s + x.net, 0) / res.length, mediaP = ps.reduce((a, b) => a + b) / ps.length, ahorro = (mejor.net - media) * mediaP;
+  refM = {n: res.length, ps, inv: ps.reduce((t, p) => t + 1 / p, 0) / ps.length, vl: res.reduce((t, x) => t + x.vl, 0) / res.length, p: mediaP}; pintarHucha();
   pintarFavs(); mejorId = mejor.e.id; refNet = barata.net; orden = reco;
   [...reco].reverse().forEach(x => L.circleMarker([x.e.lat, x.e.lon], {radius: 8, color: '#fff', weight: 1.5, fillColor: x.col, fillOpacity: .95, bubblingMouseEvents: false}).on('click', () => hojaFicha(x.e.id)).addTo(capa));
   if (encaja) encuadrar(); else etiquetar();
@@ -537,7 +539,7 @@ function hojaFicha(id) {
   $('ficha').innerHTML = `<div class="hcab"><h2>${esc(e.r)}</h2><button class="cerrar" data-cerrar aria-label="Cerrar">${X}</button></div><div class="fic">
     <div class="fpre"><span class="hp num">${x.p != null ? grande(x.p) : 'No hay'}</span><span>${x.p != null ? '€/l de ' : ''}${esc(FUELS[fi][1])}${x.desc ? `<br><b>Tú pagas ${eur(x.pe)} €/l</b>` : ''}</span></div>
     <p>${[lejos(x), estadoTxt(e, x.ida)].filter(Boolean).join('. ')}.${x.lit ? ` Con ${importe()} € te llevas <b class="num">${L1(x.lit)}</b>. ${viaje(x)}` : ''}</p>
-    <div class="acc"><a class="btn rojo" href="${ruta(e)}" target="_blank" rel="noopener">${st.destino ? 'Ir, con parada para repostar' : 'Cómo llegar'}</a><button class="btn${fav ? ' guardada' : ''}" data-fav="${esc(id)}" aria-pressed="${fav}">${ESTRELLA(fav)}${fav ? 'Guardada' : 'Guardar'}</button><button class="btn" data-ver="${esc(id)}">${enMapa() ? 'Centrar' : 'Ver en el mapa'}</button></div>
+    <div class="acc"><a class="btn rojo" href="${ruta(e)}" target="_blank" rel="noopener">${st.destino ? 'Ir, con parada para repostar' : 'Cómo llegar'}</a><button class="btn${fav ? ' guardada' : ''}" data-fav="${esc(id)}" aria-pressed="${fav}">${ESTRELLA(fav)}${fav ? 'Guardada' : 'Guardar'}</button><button class="btn" data-ver="${esc(id)}">${enMapa() ? 'Centrar' : 'Ver en el mapa'}</button>${x.lit ? `<button class="btn ya" data-ya="${esc(id)}">Ya he repostado aquí</button>` : ''}</div>
     <p class="nota">${esc(e.d)}, ${esc(e.m)}<br>${esc(e.h)}<br><a class="enl" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`Gasolinera ${e.r}, ${e.d}, ${e.m}`)}" target="_blank" rel="noopener">Ver horario de hoy en Google Maps</a></p>
     <div class="evo"><p class="nota">Precio de los últimos 14 días</p><div id="evo"><div class="graf"><span class="nota">Cargando…</span></div></div></div>
     <ul class="otros">${FUELS.map((f, k) => e.pr[k] != null ? `<li class="${k === fi ? 'act' : ''}"><span>${esc(f[1])}</span><span class="num">${eur(e.pr[k])} €/l</span></li>` : '').join('')}</ul></div>`;
@@ -598,6 +600,80 @@ function grafica(box, serie) {
   const mover = ev => ver(Math.max(0, Math.min(n - 1, Math.round((ev.clientX - svg.getBoundingClientRect().left - iz) / (W - iz - de) * (n - 1)))));
   svg.addEventListener('pointerdown', mover); svg.addEventListener('pointermove', mover); ver(n - 1);
 }
+
+/* ---------- Tu hucha: lo que llevas ahorrado (solo en este móvil) ---------- */
+let refM = null, celebra = null;  // refM: con qué se compara cada gasolinera de la búsqueda actual
+const calma = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const vibra = () => {try {navigator.vibrate ? navigator.vibrate(14) : $('hap').click()} catch {}};
+const signo = v => (v < 0 ? '−' : '+') + eur(Math.abs(v), 2) + ' €';
+const repos = () => store.get('repos', []);
+// Lo mismo que calcula la recomendación: litros netos (ya sin el viaje) frente a la media de la búsqueda
+const ahorroDe = (v, imp) => v.ref ? ((imp / v.p - v.vl) - (imp * v.ref.inv - v.ref.vl)) * v.ref.p : null;
+function apuntaViaje(id) {
+  const x = resX.get(id) || deFav(id); if (!x?.pe || !x.lit) return null;
+  const n = resX.has(id) && refM?.n > 1 ? refM.n : 0;
+  return {t: Date.now(), id, r: x.e.r, m: x.e.m, f: st.fuel, p: x.pe, vl: x.vl, imp: importe(), n, k: n ? refM.ps.filter(p => p < x.pe - 1e-6).length + 1 : 0, ref: n ? {inv: refM.inv, vl: refM.vl, p: refM.p} : null};
+}
+document.addEventListener('click', e => {  // al salir hacia una gasolinera, la app se lo guarda para preguntar a la vuelta
+  const a = e.target.closest?.('.hero a.btn,a.irc,.acc a.btn'); if (!a) return;
+  const v = apuntaViaje(a.closest('[data-id]')?.dataset.id || st.sel); if (v) {store.set('viaje', v); celebra = null; pintarHucha()}
+}, true);
+const pendiente = () => {const v = store.get('viaje', null), h = v && (Date.now() - v.t) / 36e5; return v && h < 48 && h > .05 ? v : null};  // de 3 minutos a 2 días
+const sumas = L => {
+  const h = new Date(), an = L.filter(x => new Date(x.t).getFullYear() === h.getFullYear()), me = an.filter(x => new Date(x.t).getMonth() === h.getMonth()), s = l => l.reduce((t, x) => t + (x.a ?? 0), 0);
+  return {an: s(an), me: s(me), n: an.length, tot: s(L), lit: an.reduce((t, x) => t + (x.a ?? 0) / x.p, 0)};
+};
+const MES = new Intl.DateTimeFormat('es-ES', {month: 'long'});
+const nota = x => x.k === 1 ? `La más barata de las ${x.n} que comparaste` : x.n && x.k <= x.n / 2 ? `La ${x.k}.ª más barata de ${x.n}` : '';
+function reposta(v, imp) {
+  const x = {t: Date.now(), id: v.id, r: v.r, m: v.m, f: v.f, imp, p: v.p, n: v.n, k: v.k, a: ahorroDe(v, imp)}, antes = sumas(repos()).me;
+  store.set('repos', [...repos(), x].slice(-500)); store.set('viaje', null); celebra = {x, antes}; vibra(); pintarHucha(true);
+}
+function sube(el, a, b, f) {  // la cifra sube hasta su valor
+  if (calma()) return el.textContent = f(b);
+  const t0 = performance.now(), paso = t => {const q = Math.min(1, (t - t0) / 900), z = 1 - (1 - q) ** 3; el.textContent = f(a + (b - a) * z); if (q < 1 && el.isConnected) requestAnimationFrame(paso)}; requestAnimationFrame(paso);
+}
+function pintarHucha(anima) {
+  const L = repos(), S = sumas(L), v = !celebra && pendiente(), A = $('hucha'), B = $('huchaR');
+  A.hidden = !v && !celebra;
+  if (v) A.innerHTML = `<div class="hq"><p><b>¿Has repostado en ${esc(v.r)}?</b><br><span class="nota">${esc(v.m)}, a ${eur(v.p)} €/l</span></p>
+    <div class="hb"><button class="btn rojo" data-h="si">Sí, ${eur(v.imp, v.imp % 1 ? 2 : 0)} €</button><button class="btn" data-h="otro">Otro importe</button><button class="btn" data-h="no">No</button></div>
+    <form class="ho" novalidate hidden><input type="number" min="1" max="300" step="0.01" inputmode="decimal" aria-label="Euros que has echado" placeholder="Euros"><button class="btn rojo">Guardar</button></form></div>`;
+  else if (celebra) {
+    const {x, antes} = celebra, bien = x.a > .004, mes = MES.format(new Date());
+    A.innerHTML = `<div class="hc${bien ? ' bien' : ''}${anima ? ' luz' : ''}"><button class="cerrar" data-h="ok" aria-label="Cerrar">${X}</button>
+      ${bien ? `<p>Has ahorrado</p><p class="hg num" id="hG">${signo(x.a)}</p>` : `<p class="ht">Repostaje apuntado</p>`}
+      ${nota(x) ? `<p class="hnota">${nota(x)}</p>` : ''}
+      <p class="hs">${x.a == null ? 'Esta vez no tenía con qué comparar el precio.' : bien ? `En ${mes} llevas <b class="num" id="hM">${eur(antes + x.a, 2)} €</b>` : `Has pagado ${eur(Math.abs(x.a), 2)} € más que la media de tu zona, contando el viaje.`}</p></div>`;
+    if (anima && bien) {sube($('hG'), 0, x.a, signo); sube($('hM'), antes, antes + x.a, n => eur(n, 2) + ' €')}
+  }
+  B.hidden = !L.length || !E.length;
+  if (L.length) B.innerHTML = `<span>Tu hucha</span><b class="num">${eur(S.n ? S.an : S.tot, 2)} €</b><span class="nota">${(S.n || L.length) === 1 ? '1 repostaje' : (S.n || L.length) + ' repostajes'}${S.n ? ' este año' : ''}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`;
+}
+$('hucha').addEventListener('click', e => {
+  const h = e.target.closest('[data-h]')?.dataset.h, v = pendiente(); if (!h) return;
+  if (h === 'ok') {celebra = null; return pintarHucha()}
+  if (!v) return pintarHucha();
+  if (h === 'si') reposta(v, v.imp); if (h === 'no') {store.set('viaje', null); pintarHucha()}
+  if (h === 'otro') {const f = $('hucha').querySelector('form'); f.hidden = false; $('hucha').querySelector('.hb').hidden = true; f.firstElementChild.focus()}
+});
+$('hucha').addEventListener('submit', e => {e.preventDefault(); const n = Number(e.target.firstElementChild.value), v = pendiente(); if (!(n >= 1 && n <= 300)) return toast('Escribe cuántos euros has echado.'); if (v) {document.activeElement?.blur(); reposta(v, n)}});
+function hojaHucha() {
+  const L = repos(), S = sumas(L), h = new Date(), M = Array.from({length: 6}, (_, k) => {const d = new Date(h.getFullYear(), h.getMonth() - 5 + k, 1), l = L.filter(x => {const q = new Date(x.t); return q.getMonth() === d.getMonth() && q.getFullYear() === d.getFullYear()}); return {d, a: l.reduce((t, x) => t + (x.a ?? 0), 0), n: l.length}}), mx = Math.max(.01, ...M.map(m => m.a));
+  st.sel = null;
+  $('ficha').innerHTML = `<div class="hcab"><h2>Tu hucha</h2><button class="cerrar" data-cerrar aria-label="Cerrar">${X}</button></div><div class="fic">${L.length ? `
+    <div><p class="nota">Ahorrado en ${h.getFullYear()}</p><p class="hg num${S.an > 0 ? ' ab' : ''}">${eur(S.an, 2)} €</p>${S.lit >= 1 ? `<p>Como <b class="num">${L1(S.lit)}</b> gratis</p>` : ''}${S.n < L.length ? `<p class="nota">En total, <b class="num">${eur(S.tot, 2)} €</b> desde que la usas</p>` : ''}</div>
+    ${M.filter(m => m.n).length > 1 ? `<div class="hm" role="img" aria-label="Ahorro de los últimos seis meses">${M.map(m => `<div><b class="num">${m.n ? eur(m.a, m.a >= 10 ? 0 : 1) : ''}</b><i style="height:${Math.max(2, m.a / mx * 80)}px"></i><span>${MES.format(m.d).slice(0, 3)}</span></div>`).join('')}</div>` : `<p>En ${MES.format(h)} llevas <b class="num">${eur(S.me, 2)} €</b>.</p>`}
+    <ul class="otros">${[...L].reverse().slice(0, 40).map(x => `<li><span><b>${esc(x.r)}</b><br><span class="nota">${new Date(x.t).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})}, ${eur(x.imp, x.imp % 1 ? 2 : 0)} € a ${eur(x.p)}</span></span><span class="hd"><span class="num ${x.a > 0 ? 'ab' : ''}">${x.a == null ? '' : signo(x.a)}</span><button class="quitar" data-hq="${x.t}" aria-label="Quitar el repostaje de ${esc(x.r)}">Quitar</button></span></li>`).join('')}</ul>` : `<p>Cuando salgas hacia una gasolinera desde la app, a la vuelta te preguntaré si has repostado y sumaré aquí lo que te has ahorrado.</p>`}
+    <p class="nota">Se compara con la media de las gasolineras de tu búsqueda, contando el viaje. Se guarda solo en este móvil: si borras la app, se pierde.</p></div>`;
+  abrirHoja('ficha', true);
+}
+$('huchaR').onclick = $('verHucha').onclick = hojaHucha;
+$('ficha').addEventListener('click', e => {
+  const q = e.target.closest('[data-hq]'), y = e.target.closest('[data-ya]');
+  if (q) {if (!q.dataset.s) {q.dataset.s = 1; q.textContent = '¿Seguro?'; return} store.set('repos', repos().filter(x => x.t !== +q.dataset.hq)); celebra = null; pintarHucha(); hojaHucha()}
+  if (y) {const v = apuntaViaje(y.dataset.ya); if (!v) return; cerrarHoja(); setVista('lista'); scrollTo(0, 0); store.set('viaje', {...v, t: Date.now() - 2e5}); celebra = null; pintarHucha()}
+});
 
 /* ---------- Lista / mapa ---------- */
 function medir() {  // qué parte del buscador se esconde al bajar y dónde empieza el mapa
@@ -677,12 +753,12 @@ async function arrancar() {
   valores(); pintarDescs(); pintarSitios();
   if (st.centro) {$('q').value = st.centro.label === MIO ? '' : st.centro.label; if (st.centro.label === MIO) $('q').placeholder = 'Última ubicación'}
   try {await cargarBase()} catch {$('fresco').textContent = ''; return vacio('Sin conexión', 'No he podido cargar las gasolineras. Comprueba tu conexión y pulsa el botón de recargar.')}
-  medir(); pintar(true);
+  medir(); pintarHucha(); pintar(true);
   if (!store.get('tuto2', 0)) setTimeout(() => {if (!document.body.dataset.hoja) {scrollTo(0, 0); tutorial(0)}}, 500);
   if (st.centro?.label === MIO) gps(true);
 }
 async function refrescar() {  // sin recargar la app: solo lo que haya caducado
-  if (document.hidden || !E.length || dib.on) return;
+  if (document.hidden || !E.length || dib.on) return; if (!$('hucha').querySelector('form:not([hidden])')) pintarHucha();
   if (st.centro?.label === MIO && Date.now() - tGps > 5 * 6e4) gps(true)
   const tk = turno; if (await enDirecto(pidsVista) && tk === turno) pintar();
 }
