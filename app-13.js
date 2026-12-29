@@ -644,11 +644,12 @@ function pintarHucha(anima) {
     A.innerHTML = `<div class="hc${bien ? ' bien' : ''}${anima ? ' luz' : ''}"><button class="cerrar" data-h="ok" aria-label="Cerrar">${X}</button>
       ${bien ? `<p>Has ahorrado</p><p class="hg num" id="hG">${signo(x.a)}</p>` : `<p class="ht">Repostaje apuntado</p>`}
       ${nota(x) ? `<p class="hnota">${nota(x)}</p>` : ''}
-      <p class="hs">${x.a == null ? 'Esta vez no tenía con qué comparar el precio.' : bien ? `En ${mes} llevas <b class="num" id="hM">${eur(antes + x.a, 2)} €</b>` : `Has pagado ${eur(Math.abs(x.a), 2)} € más que la media de tu zona, contando el viaje.`}</p></div>`;
+      <p class="hs">${x.a == null ? 'Esta vez no tenía con qué comparar el precio.' : bien ? `En ${mes} llevas <b class="num" id="hM">${eur(antes + x.a, 2)} €</b> en total` : `Has pagado ${eur(Math.abs(x.a), 2)} € más que la media de tu zona, contando el viaje.`}</p></div>`;
     if (anima && bien) {sube($('hG'), 0, x.a, signo); sube($('hM'), antes, antes + x.a, n => eur(n, 2) + ' €')}
   }
-  B.hidden = !L.length || !E.length;
-  if (L.length) B.innerHTML = `<span>Tu hucha</span><b class="num">${eur(S.n ? S.an : S.tot, 2)} €</b><span class="nota">${(S.n || L.length) === 1 ? '1 repostaje' : (S.n || L.length) + ' repostajes'}${S.n ? ' este año' : ''}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`;
+  B.hidden = !E.length;
+  B.innerHTML = `<span>Tus repostajes</span><b class="num">${L.length ? eur(Math.abs(S.n ? S.an : S.tot), 2) + ' €' : ''}</b><span class="nota">${L.length ? ((S.n ? S.an : S.tot) < 0 ? 'de más' : 'ahorrados') : 'Mira lo que te ahorras'}</span><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>`;
+  $('punto').hidden = !v; pintarRepos();
 }
 $('hucha').addEventListener('click', e => {
   const h = e.target.closest('[data-h]')?.dataset.h, v = pendiente(); if (!h) return;
@@ -658,21 +659,44 @@ $('hucha').addEventListener('click', e => {
   if (h === 'otro') {const f = $('hucha').querySelector('form'); f.hidden = false; $('hucha').querySelector('.hb').hidden = true; f.firstElementChild.focus()}
 });
 $('hucha').addEventListener('submit', e => {e.preventDefault(); const n = Number(e.target.firstElementChild.value), v = pendiente(); if (!(n >= 1 && n <= 300)) return toast('Escribe cuántos euros has echado.'); if (v) {document.activeElement?.blur(); reposta(v, n)}});
+// Perfil de repostajes. Sin nada apuntado enseña un ejemplo, para que se vea lo que ofrece
+const enRepos = () => document.body.dataset.vista === 'repos';
+const ejemplo = () => {const h = new Date(); return [[150, 1.1, 1.449], [118, 2.3, 1.421], [92, 1.6, 1.435], [64, 3.1, 1.399], [38, 2.4, 1.412], [9, 2.8, 1.389]].map(([d, a, p], k) => ({t: h - d * 864e5, r: k % 3 ? 'Ballenoil' : 'Plenergy', m: '', imp: 40, p, a, n: 32, k: 2}))};
+function perfilRepos(hoja) {
+  const real = repos(), ej = !real.length, L = ej ? ejemplo() : real, S = sumas(L), h = new Date(), tit = ej || !S.n ? ['Ahorrado en total', S.tot, L] : [`Ahorrado en ${h.getFullYear()}`, S.an, L.filter(x => new Date(x.t).getFullYear() === h.getFullYear())], V = tit[2];
+  const M = Array.from({length: 6}, (_, k) => {const d = new Date(h.getFullYear(), h.getMonth() - 5 + k, 1), l = L.filter(x => {const q = new Date(x.t); return q.getMonth() === d.getMonth() && q.getFullYear() === d.getFullYear()}); return {d, a: l.reduce((t, x) => t + (x.a ?? 0), 0), n: l.length}}), mx = Math.max(.01, ...M.map(m => m.a));
+  const lit = V.reduce((t, x) => t + (x.a ?? 0) / x.p, 0), gas = V.reduce((t, x) => t + x.imp, 0), lt = V.reduce((t, x) => t + x.imp / x.p, 0), cu = {}; V.forEach(x => {cu[x.r] = (cu[x.r] || 0) + 1});
+  const hab = Object.entries(cu).sort((a, b) => b[1] - a[1])[0], mej = [...V].sort((a, b) => a.p - b.p)[0], dato = (t, v, n = '') => `<div><span class="nota">${t}</span><b class="num">${v}</b>${n ? `<span class="nota">${n}</span>` : ''}</div>`;
+  return `${ej ? `<div class="hq"><p><b>Aquí verás lo que te ahorras</b><br><span class="nota">Pulsa «Cómo llegar» en una gasolinera y, cuando vuelvas, te preguntaré si has repostado. También puedes apuntarlo a mano.</span></p><button class="btn rojo" data-apunta>Apuntar un repostaje</button></div><p class="ejt"><span class="socio">Ejemplo</span> Así se verá</p>` : ''}
+    <div class="perf${ej ? ' ej' : ''}"${ej ? ' inert' : ''}>
+    <div><p class="nota">${tit[1] < -.004 ? tit[0].replace('Ahorrado', 'Pagado de más') : tit[0]}</p><p class="hg num${tit[1] > 0 ? ' ab' : ''}">${eur(Math.abs(tit[1]), 2)} €</p>${lit >= 1 ? `<p>Como <b class="num">${L1(lit)}</b> gratis</p>` : ''}${!ej && S.n && S.n < L.length ? `<p class="nota">En total, <b class="num">${eur(S.tot, 2)} €</b> desde que la usas</p>` : ''}</div>
+    ${ej ? '' : '<button class="btn" data-apunta>Apuntar un repostaje</button>'}
+    <div class="datos">${dato('Repostajes', V.length, `${eur(gas, 0)} € en total`)}${dato('Precio medio', eur(gas / lt), '€ por litro')}${dato('Tu habitual', esc(hab[0]), hab[1] === 1 ? '1 vez' : hab[1] + ' veces')}${dato('Tu mejor precio', eur(mej.p), esc(mej.r))}</div>
+    ${M.some(m => m.n) ? `<div><h3>Ahorro por mes</h3><div class="hm" role="img" aria-label="Ahorro de los últimos seis meses">${M.map(m => `<div><b class="num">${m.n ? eur(m.a, Math.abs(m.a) >= 10 ? 0 : 1) : ''}</b><i class="${m.a < 0 ? 'neg' : ''}" style="height:${Math.max(2, m.a / mx * 80)}px"></i><span>${MES.format(m.d).slice(0, 3)}</span></div>`).join('')}</div></div>` : ''}
+    <div><h3>Tus repostajes</h3><ul class="otros">${[...L].reverse().slice(0, ej ? 2 : 60).map(x => `<li><span><b>${esc(x.r)}</b><br><span class="nota">${new Date(x.t).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})}, ${eur(x.imp, x.imp % 1 ? 2 : 0)} € a ${eur(x.p)}</span></span><span class="hd"><span class="num ${x.a > 0 ? 'ab' : ''}">${x.a == null ? '' : signo(x.a)}</span>${ej ? '' : `<button class="quitar" data-hq="${x.t}" aria-label="Quitar el repostaje de ${esc(x.r)}">Quitar</button>`}</span></li>`).join('')}</ul></div></div>
+    <p class="nota">El ahorro se compara con la media de las gasolineras de tu búsqueda, contando el viaje. Se guarda solo en este móvil: si borras la app, se pierde.</p>`;
+}
+const pintarRepos = () => {if (enRepos()) $('repos').innerHTML = perfilRepos()};
 function hojaHucha() {
-  const L = repos(), S = sumas(L), h = new Date(), M = Array.from({length: 6}, (_, k) => {const d = new Date(h.getFullYear(), h.getMonth() - 5 + k, 1), l = L.filter(x => {const q = new Date(x.t); return q.getMonth() === d.getMonth() && q.getFullYear() === d.getFullYear()}); return {d, a: l.reduce((t, x) => t + (x.a ?? 0), 0), n: l.length}}), mx = Math.max(.01, ...M.map(m => m.a));
-  st.sel = null;
-  $('ficha').innerHTML = `<div class="hcab"><h2>Tu hucha</h2><button class="cerrar" data-cerrar aria-label="Cerrar">${X}</button></div><div class="fic">${L.length ? `
-    <div><p class="nota">Ahorrado en ${h.getFullYear()}</p><p class="hg num${S.an > 0 ? ' ab' : ''}">${eur(S.an, 2)} €</p>${S.lit >= 1 ? `<p>Como <b class="num">${L1(S.lit)}</b> gratis</p>` : ''}${S.n < L.length ? `<p class="nota">En total, <b class="num">${eur(S.tot, 2)} €</b> desde que la usas</p>` : ''}</div>
-    ${M.filter(m => m.n).length > 1 ? `<div class="hm" role="img" aria-label="Ahorro de los últimos seis meses">${M.map(m => `<div><b class="num">${m.n ? eur(m.a, m.a >= 10 ? 0 : 1) : ''}</b><i style="height:${Math.max(2, m.a / mx * 80)}px"></i><span>${MES.format(m.d).slice(0, 3)}</span></div>`).join('')}</div>` : `<p>En ${MES.format(h)} llevas <b class="num">${eur(S.me, 2)} €</b>.</p>`}
-    <ul class="otros">${[...L].reverse().slice(0, 40).map(x => `<li><span><b>${esc(x.r)}</b><br><span class="nota">${new Date(x.t).toLocaleDateString('es-ES', {day: 'numeric', month: 'short'})}, ${eur(x.imp, x.imp % 1 ? 2 : 0)} € a ${eur(x.p)}</span></span><span class="hd"><span class="num ${x.a > 0 ? 'ab' : ''}">${x.a == null ? '' : signo(x.a)}</span><button class="quitar" data-hq="${x.t}" aria-label="Quitar el repostaje de ${esc(x.r)}">Quitar</button></span></li>`).join('')}</ul>` : `<p>Cuando salgas hacia una gasolinera desde la app, a la vuelta te preguntaré si has repostado y sumaré aquí lo que te has ahorrado.</p>`}
-    <p class="nota">Se compara con la media de las gasolineras de tu búsqueda, contando el viaje. Se guarda solo en este móvil: si borras la app, se pierde.</p></div>`;
+  if (movil()) {cerrarHoja(); return setVista('repos')}
+  st.sel = null; $('ficha').innerHTML = `<div class="hcab"><h2>Tus repostajes</h2><button class="cerrar" data-cerrar aria-label="Cerrar">${X}</button></div><div class="fic">${perfilRepos()}</div>`; abrirHoja('ficha', true);
+}
+function hojaApunta() {
+  const xs = [...resX.values()].sort((a, b) => st.favs.includes(b.e.id) - st.favs.includes(a.e.id) || (a.t ?? a.dist ?? 0) - (b.t ?? b.dist ?? 0)).slice(0, 25); st.sel = null;
+  $('ficha').innerHTML = `<div class="hcab"><h2>¿Dónde has repostado?</h2><button class="cerrar" data-cerrar aria-label="Cerrar">${X}</button></div><div class="fic">${xs.length ? `<ul class="otros elige">${xs.map(x => `<li><button data-ya="${esc(x.e.id)}"><span><b>${esc(x.e.r)}</b><br><span class="nota">${esc(x.e.d)}, ${esc(x.e.m)}</span></span><b class="num">${eur(x.pe)}</b></button></li>`).join('')}</ul><p class="nota">Las más cercanas de tu búsqueda, con tus favoritas primero. ¿No está? Búscala en Lista y pulsa «Ya he repostado aquí».</p>` : '<p>Primero busca tu zona en Lista. Después podrás elegir la gasolinera aquí.</p>'}</div>`;
   abrirHoja('ficha', true);
 }
 $('huchaR').onclick = $('verHucha').onclick = hojaHucha;
+document.addEventListener('click', e => {if (e.target.closest('[data-apunta]')) hojaApunta()});
+$('repos').addEventListener('click', e => quitaRepo(e.target.closest('[data-hq]')));
+function quitaRepo(q) {
+  if (!q) return; if (!q.dataset.s) {q.dataset.s = 1; q.textContent = '¿Seguro?'; return}
+  store.set('repos', repos().filter(x => x.t !== +q.dataset.hq)); celebra = null; pintarHucha(); if (!movil()) hojaHucha();
+}
 $('ficha').addEventListener('click', e => {
   const q = e.target.closest('[data-hq]'), y = e.target.closest('[data-ya]');
-  if (q) {if (!q.dataset.s) {q.dataset.s = 1; q.textContent = '¿Seguro?'; return} store.set('repos', repos().filter(x => x.t !== +q.dataset.hq)); celebra = null; pintarHucha(); hojaHucha()}
-  if (y) {const v = apuntaViaje(y.dataset.ya); if (!v) return; cerrarHoja(); setVista('lista'); scrollTo(0, 0); store.set('viaje', {...v, t: Date.now() - 2e5}); celebra = null; pintarHucha()}
+  quitaRepo(q);
+  if (y) {const v = apuntaViaje(y.dataset.ya); if (!v) return; cerrarHoja(); if (!enRepos()) setVista('lista'); scrollTo(0, 0); store.set('viaje', {...v, t: Date.now() - 2e5}); celebra = null; pintarHucha()}
 });
 
 /* ---------- Lista / mapa ---------- */
@@ -689,13 +713,18 @@ function encuadrar() {
 let scrollLista = 0;
 function setVista(v, encaja = true) {
   if (!movil()) return; const antes = document.body.dataset.vista || 'lista'; if (v === antes) return;
-  if (v === 'mapa') {scrollLista = scrollY; scrollTo(0, document.querySelector('header').offsetHeight)}
-  document.body.dataset.vista = v; $('vista').querySelector('span').textContent = v === 'mapa' ? 'Lista' : 'Mapa'; medir();
-  if (v === 'mapa') {if (encaja) encuadrar()} else scrollTo(0, scrollLista);
+  if (antes === 'lista') scrollLista = scrollY;
+  if (v === 'mapa') scrollTo(0, document.querySelector('header').offsetHeight);
+  document.body.dataset.vista = v; marcaVista(); medir();
+  if (v === 'mapa') {if (encaja) encuadrar()} else if (v === 'repos') {pintarHucha(); scrollTo(0, 0)} else scrollTo(0, scrollLista);
 }
-$('vista').onclick = () => {if (dib.on) return acabarDibujo(false); cerrarHoja(); setVista(document.body.dataset.vista === 'mapa' ? 'lista' : 'mapa')};
+const marcaVista = () => $('vista').querySelectorAll('button').forEach(b => b.dataset.v === (document.body.dataset.vista || 'lista') ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+$('vista').addEventListener('click', e => {
+  const v = e.target.closest('button')?.dataset.v; if (!v) return; if (dib.on) acabarDibujo(false); cerrarHoja();
+  if (v === (document.body.dataset.vista || 'lista')) return scrollTo({top: 0, behavior: calma() ? 'auto' : 'smooth'}); setVista(v);
+});
 new ResizeObserver(medir).observe($('ctrl'));
-addEventListener('resize', () => {if (!movil()) delete document.body.dataset.vista; medir()});
+addEventListener('resize', () => {if (!movil()) {delete document.body.dataset.vista; marcaVista()} medir()});
 const abrirDe = e => {if (e.target.closest('a')) return; const el = e.target.closest('[data-id]'); if (el) hojaFicha(el.dataset.id)};
 $('lista').addEventListener('click', e => {if (e.target.id === 'mas') {st.max += 30; const y = scrollY; pintar().then(() => scrollTo(0, y)); return} abrirDe(e)});
 $('favs').addEventListener('click', abrirDe); $('resumen').addEventListener('click', abrirDe);
@@ -736,7 +765,7 @@ const PASOS = [
   ['#cOrigen', 'Dónde estás', 'Pulsa «Cerca de mí», o escribe una calle, un sitio o un municipio.'],
   ['#cDestino', '¿Ya vas a algún sitio?', 'Dime a dónde y te busco gasolineras que te pillen de camino. Guarda Casa y Trabajo para tenerlos a un toque.'],
   ['#filtros', 'Ajustes', 'Cuánto vas a echar, hasta dónde buscar y tus descuentos.'],
-  [() => movil() ? '#vista' : '#mapa', 'Mapa', 'Mira los precios sobre el mapa. Toca una gasolinera para ver su precio de los últimos días.']];
+  [() => movil() ? '#vista' : '#mapa', movil() ? 'Mapa y repostajes' : 'Mapa', `Mira los precios sobre el mapa. Toca una gasolinera para ver su precio de los últimos días.${movil() ? ' En Repostajes verás lo que llevas ahorrado.' : ''}`]];
 function tutorial(n = 0) {
   document.querySelectorAll('.foco,.tuto').forEach(x => x.remove());
   if (n >= PASOS.length) return store.set('tuto2', 1);

@@ -121,6 +121,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 .acc .ya{grid-column:1/-1}
 .hd{display:flex;align-items:center;gap:10px}.hd .quitar{font-size:14px;color:var(--mut)}
 .hm{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;align-items:end;text-align:center;font-size:13px}.hm div{display:grid;gap:4px;align-content:end}.hm i{background:var(--ok)}.hm span{color:var(--mut)}
+.perf{display:grid;gap:20px}.perf h3{font-size:17px;margin-bottom:8px}.perf.ej{opacity:.55}.ejt{font-size:14px;color:var(--mut)}
+.datos{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line)}.datos>div{display:grid;align-content:start;padding:12px;border-bottom:1px solid var(--line)}.datos>div:nth-child(odd){border-right:1px solid var(--line)}.datos>div:nth-child(n+3){border-bottom:0}
+.datos b{font-size:22px;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis}.hm .neg{background:var(--red)}
+.elige li{padding:0}.elige button{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:60px;border:0;background:none;text-align:start;padding:8px 0}
 .hap{position:fixed;left:-99px;opacity:0;pointer-events:none}
 
 /* Lista */
@@ -194,8 +198,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 .et.uno{background:var(--red);font-size:15px;line-height:22px;transform:translate(-50%,-38px)}
 .dibujo{position:absolute;z-index:1000;bottom:12px;left:8px;right:8px;max-width:440px;margin:auto;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;background:var(--bg);color:var(--ink);border:1px solid var(--edge);font-size:14px}
 .dibujo span{flex:1}
-.vista{position:fixed;z-index:1100;left:0;right:0;bottom:0;height:var(--barra);padding-bottom:env(safe-area-inset-bottom);display:flex;align-items:center;justify-content:center;gap:8px;border:0;border-top:1px solid var(--line);background:var(--bg);font-weight:600}
-.vista svg{color:var(--red-txt)}
+.vista{position:fixed;z-index:1100;left:0;right:0;bottom:0;height:var(--barra);padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);background:var(--bg)}
+.vista button{position:relative;display:grid;place-content:center;justify-items:center;gap:2px;border:0;background:none;color:var(--mut);font-size:13px;font-weight:600;line-height:1.2}
+.vista [aria-current]{color:var(--red-txt)}.vista button:active svg{transform:scale(.9)}
+.vista i{position:absolute;top:7px;left:calc(50% + 12px);width:10px;height:10px;border-radius:50%;background:var(--red);border:2px solid var(--bg)}
+#repos{display:none}
 .toast{position:fixed;z-index:1300;left:12px;right:12px;bottom:calc(var(--barra) + 12px);max-width:460px;margin:auto;padding:14px 16px;background:var(--k);color:var(--blanco);font-size:15px;border-left:4px solid var(--red)}
 
 /* Tutorial */
@@ -209,7 +216,10 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
   #mapa{display:none}
   [data-vista=mapa]{overflow:hidden}
   [data-vista=mapa] #mapa{display:block;position:fixed!important;left:0;right:0;top:var(--top,170px);bottom:var(--barra);z-index:200}
-  .leaflet-control-zoom{display:none}
+  .leaflet-control-zoom,.huchar{display:none}
+  [data-vista=repos] :is(.ctrl,.festivo,.resumen,.vacio,.favs,#lista,.pie,.estado){display:none}
+  [data-vista=repos] #hucha{padding:12px 16px 0}
+  [data-vista=repos] #repos{display:grid;gap:18px;padding:14px 16px calc(var(--barra) + 24px)}
   [data-hoja]{overflow:hidden}
 }
 @media(min-width:900px){
@@ -251,6 +261,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 <div id="hucha" aria-live="polite" hidden></div>
 <div class="resumen" id="resumen" hidden></div>
 <button class="huchar" id="huchaR" hidden></button>
+<section id="repos" aria-label="Tus repostajes"></section>
 <div class="vacio" id="vacio" hidden></div>
 <div class="favs" id="favs" hidden></div>
 <ul class="lista" id="lista"></ul>
@@ -258,7 +269,11 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 </div>
 <div id="mapa" role="region" aria-label="Mapa de gasolineras"></div>
 </div>
-<button class="vista" id="vista"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg><span>Mapa</span></button>
+<nav class="vista" id="vista" aria-label="Secciones">
+  <button data-v="lista" aria-current="page"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3.500 6h.01M3.500 12h.01M3.500 18h.01"/></svg><span>Lista</span></button>
+  <button data-v="mapa"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg><span>Mapa</span></button>
+  <button data-v="repos"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M2.500 21h13M7 7h4v4H7zM14 12h2a2 2 0 0 1 2 2v3a1.500 1.500 0 0 0 3 0V9l-3-3"/></svg><span>Repostajes</span><i id="punto" hidden></i></button>
+</nav>
 <div class="velo" id="velo" hidden></div>
 <section class="hoja" id="ficha" role="dialog" aria-label="Información" tabindex="-1" hidden></section>
 <section class="hoja" id="ajustes" role="dialog" aria-label="Ajustes" tabindex="-1" hidden>
@@ -291,13 +306,13 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
   <p class="ajt">Tu coche y tu app</p>
   <label class="aj"><span>Consumo <small>litros cada 100 km</small></span><input class="corto" id="cons" type="number" min="2" max="20" step="0.5" inputmode="decimal"></label>
   <label class="aj"><span>Navegar con</span><select id="nav"><option value="google">Google Maps</option><option value="apple">Apple Maps</option><option value="waze">Waze</option></select></label>
-  <div class="aj"><span>Tu hucha <small>lo que llevas ahorrado</small></span><button class="quitar" id="verHucha">Ver</button></div>
+  <div class="aj"><span>Tus repostajes <small>lo que llevas ahorrado</small></span><button class="quitar" id="verHucha">Ver</button></div>
   <div class="aj"><span>¿Dudas?</span><button class="quitar" id="verTuto">Ver el tutorial</button></div>
   <div class="listo"><button class="btn rojo" data-cerrar>Ver gasolineras</button></div>
 </section>
 <label class="hap" aria-hidden="true"><input type="checkbox" switch id="hap" tabindex="-1"></label>
 <div class="toast" id="toast" role="status" hidden></div>
 <script src="leaflet-1.9.4.js"></script>
-<script src="app-12.js"></script>
+<script src="app-13.js"></script>
 </body>
 </html>

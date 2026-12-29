@@ -3,8 +3,8 @@
 // - La base de gasolineras: copia guardada al momento y se renueva por detrás (los precios en directo van encima).
 // - Días pasados (no cambian), Leaflet e iconos: copia guardada.
 // - Precios en directo, rutas, buscadores y teselas: siempre red, sin tocar.
-const CACHE = 'surtidor-v12';
-const BASE = ['./', 'manifest.webmanifest', 'icono-v2-192.png', 'app-12.js', 'leaflet-1.9.4.css', 'leaflet-1.9.4.js'];
+const CACHE = 'surtidor-v13';
+const BASE = ['./', 'manifest.webmanifest', 'icono-v2-192.png', 'app-13.js', 'leaflet-1.9.4.css', 'leaflet-1.9.4.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('surtidor-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

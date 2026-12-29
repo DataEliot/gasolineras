@@ -13,7 +13,7 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 | Fichero | Qué hace |
 |---|---|
 | `index.html`, `app-*.js` | La web completa: buscador, mapa (Leaflet + OpenStreetMap) y lista |
-| (dentro de `app-*.js`) Tu hucha | Al volver de «Cómo llegar» pregunta si has repostado y suma el ahorro frente a la media de la búsqueda, contando el viaje. Se guarda solo en el móvil |
+| (dentro de `app-*.js`) Repostajes | Al volver de «Cómo llegar» pregunta si has repostado y suma el ahorro frente a la media de la búsqueda, contando el viaje. Se guarda solo en el móvil |
 | `leaflet-1.9.4.*` | El mapa, guardado aquí para no cargar código de otros servidores (licencia BSD-2) |
 | `build.py` | Descarga la API, genera `data.json` y actualiza `historial.json` (solo librería estándar) |
 | `historial.json` | Precio medio diario por provincia y combustible (lo actualiza la Action) |
