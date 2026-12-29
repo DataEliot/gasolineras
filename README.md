@@ -41,4 +41,4 @@ Web para encontrar la gasolinera más barata cerca de ti, con los precios oficia
 
 ## Autor
 
-Eliot Torres ([@EliotFQ](https://github.com/EliotFQ))
+Eliot Torres ([@DataEliot](https://github.com/DataEliot))

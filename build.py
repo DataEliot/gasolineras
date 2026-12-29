@@ -7,6 +7,7 @@ Genera:
 Uso:  python build.py              -> descarga de la API
       python build.py fichero.json -> usa un JSON ya descargado (pruebas, sin historial remoto)
 """
+import os
 import json
 import shutil
 import sys
@@ -30,7 +31,7 @@ COMBUSTIBLES = {
     'glp': ('Precio Gases licuados del petróleo', 'GLP'),
 }
 SITE, HIST = Path('_site'), Path('historial.json')
-PUBLICADA = 'https://eliotfq.github.io/gasolineras/data.json'  # copia de respaldo si la API no responde
+PUBLICADA = f"https://{os.environ.get('GITHUB_REPOSITORY_OWNER', 'DataEliot').lower()}.github.io/gasolineras/data.json"  # copia de respaldo si la API no responde
 DIAS_HIST, RELLENO_POR_EJECUCION = 120, 4
 
 
