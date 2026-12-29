@@ -48,7 +48,7 @@ input[type=checkbox]{width:24px;height:24px;margin:0;accent-color:var(--red);fle
 /* Cabecera */
 header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:calc(env(safe-area-inset-top) + 8px) 16px 2px}
 .marca{display:flex;align-items:center;gap:9px;font-size:22px;font-weight:700;letter-spacing:-.02em}
-.logo{width:26px;height:26px;flex:none}
+.logo{width:36px;height:36px;flex:none;border-radius:9px}
 .estado{display:flex;align-items:center;gap:2px}
 .fresco{font-size:13px;line-height:1.25;color:var(--mut);text-align:right}
 .recargar{width:44px;height:44px;margin-right:-12px;display:grid;place-items:center;border:0;background:none}
@@ -205,7 +205,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;pa
 <div class="app">
 <div class="panel" id="panel">
 <header>
-  <h1 class="marca"><svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" fill="#c8242c"/><g fill="none" stroke="#fff" stroke-width="5.2"><path d="M37.2 10.4 L31.2 13.2 C27.4 10 17.4 10.3 16.3 16.8 C15.3 23.4 32.6 23.1 31.9 30.6 C31.2 37.8 19.4 38.3 15 33.9" stroke-linejoin="round"/><path d="M37.4 10.9 L39.4 15.7" stroke-width="3.4"/></g><path d="M39.6 19.6c-1.5 2-2.4 3.3-2.4 4.6a2.4 2.4 0 0 0 4.8 0c0-1.3-.9-2.6-2.4-4.6z" fill="#fff"/></svg>Surtidor</h1>
+  <h1 class="marca"><img class="logo" src="icono-v2-192.png" width="36" height="36" alt="">Surtidor</h1>
   <div class="estado"><p class="fresco" id="fresco">Cargando…</p><button class="recargar" id="recargar" aria-label="Volver a descargar los precios"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
 </header>
 <div class="ctrl" id="ctrl">

@@ -3,7 +3,7 @@
 // - La base de gasolineras: copia guardada al momento y se renueva por detrás (los precios en directo van encima).
 // - Días pasados (no cambian), Leaflet e iconos: copia guardada.
 // - Precios en directo, rutas, buscadores y teselas: siempre red, sin tocar.
-const CACHE = 'surtidor-v9', CDN = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
+const CACHE = 'surtidor-v10', CDN = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/';
 const BASE = ['./', 'manifest.webmanifest', 'icono-v2-192.png', CDN + 'leaflet.min.css', CDN + 'leaflet.min.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
